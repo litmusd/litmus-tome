@@ -14,6 +14,16 @@
 
 先按架构约束验证 Phase 0 的原版交互与登录兼容性。后续阶段按验收表推进，只有实际可用的能力才能对外声明。
 
+## 分阶段实施规格
+
+以下编号用于关联测试与验收记录，均为待验证的行为。阶段范围见 [路线图](specs/roadmap.md)，共同约束见 [架构规格](specs/constitution.md)。
+
+- [Phase 0 · 双端接管与兼容性](specs/phases/0-fabric.md)
+- [Phase 1 · 首次保存、事务与交付](specs/phases/1-persistence.md)
+- [Phase 2 · 会话、物理访问与 Bot 接入](specs/phases/2-access.md)
+- [Phase 3 · 目录、分页与真人编辑器](specs/phases/3-editor.md)
+- [Phase 4 · 角色随身笔记](specs/phases/4-notebook.md)
+
 ## 许可证
 
 [GNU AGPL-3.0-only](LICENSE)
