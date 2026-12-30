@@ -32,6 +32,7 @@ public class Probe implements ModInitializer {
   static void test(ServerPlayer p) {
     var inv = p.getInventory();
     for (int i = 0; i < 36; i++) inv.setItem(i, new ItemStack(Items.WRITABLE_BOOK));
+    VanillaProbe.test(p);
     var orphan = new BookSession(p, 10);
     var original = inv.getItem(10);
     orphan.mutate(
@@ -83,6 +84,7 @@ public class Probe implements ModInitializer {
                     });
               });
         });
+    VanillaProbe.gestures(p);
     inv.setItem(10, new ItemStack(Items.WRITABLE_BOOK));
     inv.setItem(10, original);
   }
@@ -95,6 +97,7 @@ public class Probe implements ModInitializer {
           if (n == 4) {
             require(p.getInventory().getItem(11).is(Items.WRITTEN_BOOK));
             System.out.println("TOME DELIVERY PASS");
+            AccessProbe.run(p);
             return;
           }
           var section = book.parts().get(0).chapters().get(0).sections().get(0);

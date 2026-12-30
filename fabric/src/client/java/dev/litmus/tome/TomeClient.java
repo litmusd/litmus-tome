@@ -76,16 +76,13 @@ public class TomeClient implements ClientModInitializer {
                         current = pos;
                         body = "";
                         page = 0;
-                        if (lectern) {
-                          turn(0);
-                          for (int dir : new int[] {-1, 1})
-                            addRenderableWidget(
-                                Button.builder(
-                                        Component.literal(dir < 0 ? "<" : ">"),
-                                        b -> turn(page + dir))
-                                    .bounds(width / 2 + dir * 70 - 10, height / 2 + 20, 20, 20)
-                                    .build());
-                        }
+                        turn(0);
+                        for (int dir : new int[] {-1, 1})
+                          addRenderableWidget(
+                              Button.builder(
+                                      Component.literal(dir < 0 ? "<" : ">"), b -> turn(page + dir))
+                                  .bounds(width / 2 + dir * 70 - 10, height / 2 + 20, 20, 20)
+                                  .build());
                         if (lectern)
                           addRenderableWidget(
                               Button.builder(
@@ -102,8 +99,14 @@ public class TomeClient implements ClientModInitializer {
 
                       public void render(PoseStack pose, int x, int y, float delta) {
                         renderBackground(pose);
-                        drawCenteredString(pose, font, body, width / 2, height / 2 - 15, 0xffffff);
-                        drawCenteredString(pose, font, title, width / 2, height / 2, 0xffffff);
+                        font.drawWordWrap(
+                            pose,
+                            Component.literal(body),
+                            width / 2 - 120,
+                            height / 2 - 60,
+                            240,
+                            0xffffff);
+                        drawCenteredString(pose, font, title, width / 2, height / 2 - 78, 0xffffff);
                         super.render(pose, x, y, delta);
                       }
                     });
