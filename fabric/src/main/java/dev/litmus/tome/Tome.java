@@ -22,6 +22,7 @@ public class Tome implements ModInitializer {
   public static final int VERSION = 1;
 
   public void onInitialize() {
+    ServerLifecycleEvents.SERVER_STARTING.register(s -> TomeServerRuntime.get(s).database.start(s));
     ServerTickEvents.END_SERVER_TICK.register(s -> TomeServerRuntime.get(s).tick());
     ServerLifecycleEvents.SERVER_STOPPING.register(s -> TomeServerRuntime.get(s).close());
     ServerLoginConnectionEvents.QUERY_START.register(
@@ -39,10 +40,8 @@ public class Tome implements ModInitializer {
           var header = BookCarrierAdapter.read(item);
           if (header == null) return InteractionResultHolder.pass(item);
           if (player instanceof ServerPlayer p && ServerPlayNetworking.canSend(p, OPEN)) {
-            var buf = PacketByteBufs.create();
-            buf.writeBoolean(false);
-            buf.writeUtf(header.state() + " " + header.title(), 512);
-            ServerPlayNetworking.send(p, OPEN, buf);
+            TomeServerRuntime.get(p.server)
+                .open(p, hand == InteractionHand.MAIN_HAND ? p.getInventory().selected : 40);
           }
           return InteractionResultHolder.success(item);
         });

@@ -48,7 +48,8 @@ public class TomeClient implements ClientModInitializer {
     ClientPlayNetworking.registerGlobalReceiver(
         Tome.OPEN,
         (client, handler, data, sender) -> {
-          var pos = data.readBoolean() ? data.readUUID() : null;
+          boolean lectern = data.readBoolean();
+          var pos = data.readUUID();
           var label = Component.literal(data.readUtf(512));
           client.execute(
               () -> {
@@ -75,7 +76,7 @@ public class TomeClient implements ClientModInitializer {
                         current = pos;
                         body = "";
                         page = 0;
-                        if (pos != null) {
+                        if (lectern) {
                           turn(0);
                           for (int dir : new int[] {-1, 1})
                             addRenderableWidget(
@@ -85,7 +86,7 @@ public class TomeClient implements ClientModInitializer {
                                     .bounds(width / 2 + dir * 70 - 10, height / 2 + 20, 20, 20)
                                     .build());
                         }
-                        if (pos != null)
+                        if (lectern)
                           addRenderableWidget(
                               Button.builder(
                                       Component.literal("Take Book"),

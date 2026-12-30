@@ -11,12 +11,37 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.LecternBlockEntity;
 
 public class TomeServerRuntime {
+  public final Database database = new Database();
+  public final Saves saves = new Saves(database);
+
   public interface Host {
     TomeServerRuntime tomeRuntime();
   }
 
   public static TomeServerRuntime get(MinecraftServer server) {
     return ((Host) server).tomeRuntime();
+  }
+
+  private final Map<ServerPlayer, dev.litmus.tome.server.BookSession> hands =
+      new IdentityHashMap<>();
+
+  public void open(ServerPlayer p, int slot) {
+    try {
+      var session = new dev.litmus.tome.server.BookSession(p, slot);
+      var previous = hands.put(p, session);
+      if (previous != null) previous.close();
+      session.read(
+          (book, error) -> {
+            if (hands.get(p) != session || !session.valid(p)) return;
+            var buf = PacketByteBufs.create();
+            buf.writeBoolean(false);
+            buf.writeUUID(session.token);
+            buf.writeUtf(error == null ? book.title() : error, 512);
+            ServerPlayNetworking.send(p, Tome.OPEN, buf);
+          });
+    } catch (dev.litmus.tome.core.Book.Failure failure) {
+      p.sendSystemMessage(net.minecraft.network.chat.Component.literal(failure.getMessage()));
+    }
   }
 
   private record Viewer(LecternBlockEntity desk, ItemStack stack, UUID token) {}
@@ -60,6 +85,8 @@ public class TomeServerRuntime {
   }
 
   public void leave(ServerPlayer p, UUID token) {
+    var session = hands.get(p);
+    if (session != null && session.token.equals(token)) hands.remove(p).close();
     var v = readers.get(p);
     if (v != null && v.token.equals(token)) readers.remove(p);
   }
@@ -91,6 +118,15 @@ public class TomeServerRuntime {
   }
 
   public void tick() {
+    saves.tick();
+    hands
+        .entrySet()
+        .removeIf(
+            e -> {
+              if (e.getValue().valid(e.getKey())) return false;
+              e.getValue().close();
+              return true;
+            });
     readers
         .entrySet()
         .removeIf(
@@ -108,6 +144,10 @@ public class TomeServerRuntime {
   }
 
   public void close() {
+    saves.close();
+    hands.values().forEach(s -> s.close());
+    hands.clear();
+    database.close();
     readers.clear();
     worker.shutdownNow();
     memory.clear();
