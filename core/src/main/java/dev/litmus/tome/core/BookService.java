@@ -40,6 +40,10 @@ public interface BookService {
 
     public Book apply(Book current) {
       if (current.version() != version) throw new Failure("BOOK_VERSION_CONFLICT");
+      if (current.owner() != null) {
+        if (!current.owner().equals(actor)) throw new Failure("BOOK_ACCESS_LOST");
+        if (action instanceof Sign || action instanceof Copy) throw new Failure("BOOK_READONLY");
+      }
       if (action instanceof Copy copy) {
         if (source == null) throw new Failure("BOOK_NOT_MANAGED");
         return current.copy(copy.asDraft);
@@ -58,7 +62,12 @@ public interface BookService {
                 actor, name, Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
       }
       return new Book(
-          source == null ? UUID.randomUUID() : source, version + 1, title, sig, current.parts());
+          source == null ? UUID.randomUUID() : source,
+          version + 1,
+          title,
+          sig,
+          current.parts(),
+          current.owner());
     }
   }
 

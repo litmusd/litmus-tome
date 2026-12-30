@@ -106,6 +106,7 @@ final class OutlineEditor {
         b.version(),
         b.title(),
         b.signature(),
-        root.children.stream().map(Node::part).toList());
+        root.children.stream().map(Node::part).toList(),
+        b.owner());
   }
 }

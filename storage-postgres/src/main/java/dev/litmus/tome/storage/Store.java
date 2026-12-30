@@ -62,9 +62,18 @@ public final class Store implements BookService, AutoCloseable {
           update(db, "insert into tome_meta values(1,?)", world);
         }
       }
+      int schemaVersion;
       try (var rs = st.executeQuery("select schema_version,world_uuid from tome_meta")) {
-        if (!rs.next() || rs.getInt(1) != 1 || !world.equals(rs.getObject(2)) || rs.next())
-          throw new Failure("BOOK_STORAGE_UNAVAILABLE");
+        if (!rs.next()
+            || !Set.of(1, 2).contains(schemaVersion = rs.getInt(1))
+            || !world.equals(rs.getObject(2))
+            || rs.next()) throw new Failure("BOOK_STORAGE_UNAVAILABLE");
+      }
+      if (schemaVersion == 1) {
+        st.execute(
+            "create unique index notebook_owner on books(owner_id) where"
+                + " carrier_type='personal_notebook'");
+        st.execute("update tome_meta set schema_version=2");
       }
       db.commit();
     } catch (Exception ex) {
@@ -100,7 +109,7 @@ public final class Store implements BookService, AutoCloseable {
         db.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
       }
       db.setAutoCommit(false);
-      try (var q = db.prepareStatement("select world_uuid from tome_meta where schema_version=1");
+      try (var q = db.prepareStatement("select world_uuid from tome_meta where schema_version=2");
           var row = q.executeQuery()) {
         if (!row.next() || !binding.equals(row.getObject(1)))
           throw new Failure("BOOK_STORAGE_UNAVAILABLE");
@@ -115,6 +124,14 @@ public final class Store implements BookService, AutoCloseable {
   }
 
   public Result receipt(UUID op, UUID actor) {
+    return receipt(op, actor, null);
+  }
+
+  public Result notebookReceipt(UUID op, UUID actor) {
+    return receipt(op, actor, actor);
+  }
+
+  private Result receipt(UUID op, UUID actor, UUID owner) {
     return transaction(
         true,
         db -> {
@@ -122,25 +139,71 @@ public final class Store implements BookService, AutoCloseable {
             bind(q, op.getLeastSignificantBits());
             q.execute();
           }
-          return receipt(db, op, actor);
+          return receipt(db, op, actor, owner);
         });
   }
 
-  private Result receipt(Connection db, UUID op, UUID actor) throws SQLException {
+  private Result receipt(Connection db, UUID op, UUID actor, UUID owner) throws SQLException {
     try (var q =
         db.prepareStatement(
-            "select actor,book_id,resulting_version from operation_receipts where"
-                + " operation_id=?")) {
+            "select actor,book_id,resulting_version,owner_id,carrier_type from operation_receipts"
+                + " join books using(book_id) where operation_id=?")) {
       bind(q, op);
       try (var r = q.executeQuery()) {
         if (!r.next()) return null;
-        if (!actor.equals(r.getObject(1))) throw new Failure("BOOK_ACCESS_LOST");
+        if (!actor.equals(r.getObject(1))
+            || !Objects.equals(owner, r.getObject(4))
+            || !(owner == null ? "item_book" : "personal_notebook").equals(r.getString(5)))
+          throw new Failure("BOOK_ACCESS_LOST");
         return new Result((UUID) r.getObject(2), r.getLong(3), true, null);
       }
     }
   }
 
+  public Book notebook(UUID owner) {
+    Objects.requireNonNull(owner);
+    return transaction(
+        true,
+        db -> {
+          try (var lock = db.prepareStatement("select pg_advisory_xact_lock(?)")) {
+            bind(lock, owner.getMostSignificantBits());
+            lock.execute();
+          }
+          try (var q =
+              db.prepareStatement(
+                  "select book_id from books where carrier_type='personal_notebook' and owner_id=?"
+                      + " for update")) {
+            bind(q, owner);
+            try (var r = q.executeQuery()) {
+              if (r.next()) return load(db, (UUID) r.getObject(1), 0, true, owner);
+            }
+          }
+          var draft = new Book(null, 0, "Notebook", null, Book.draft().parts(), owner);
+          var create =
+              new Change(UUID.randomUUID(), owner, "", null, 0, draft, new Rename(draft.title()));
+          var book = create.apply(draft);
+          persist(db, create, book);
+          return book;
+        });
+  }
+
+  public Book readNotebook(UUID owner, UUID id, long expected) {
+    Objects.requireNonNull(owner);
+    return transaction(false, db -> load(db, id, expected, false, owner));
+  }
+
+  public Result saveNotebook(Change change) {
+    if (change.source() == null) throw new Failure("BOOK_ACCESS_LOST");
+    return save(change, change.actor());
+  }
+
   public Result save(Change change) {
+    if (change.draft() != null && change.draft().owner() != null)
+      throw new Failure("BOOK_ACCESS_LOST");
+    return save(change, null);
+  }
+
+  private Result save(Change change, UUID owner) {
     return transaction(
         true,
         db -> {
@@ -148,12 +211,16 @@ public final class Store implements BookService, AutoCloseable {
             bind(q, change.operation().getLeastSignificantBits());
             q.execute();
           }
-          var old = receipt(db, change.operation(), change.actor());
-          if (old != null) return old;
+          var old = receipt(db, change.operation(), change.actor(), owner);
+          if (old != null) {
+            if (owner != null && !old.id().equals(change.source()))
+              throw new Failure("BOOK_ACCESS_LOST");
+            return old;
+          }
           var base =
               change.source() == null
                   ? change.draft()
-                  : load(db, change.source(), change.version(), true);
+                  : load(db, change.source(), change.version(), true, owner);
           var next = change.apply(base);
           persist(db, change, next);
           update(
@@ -169,16 +236,17 @@ public final class Store implements BookService, AutoCloseable {
   }
 
   public Book read(UUID id, long expected) {
-    return transaction(false, db -> load(db, id, expected, false));
+    return transaction(false, db -> load(db, id, expected, false, null));
   }
 
-  private Book load(Connection db, UUID id, long expected, boolean lock) throws SQLException {
+  private Book load(Connection db, UUID id, long expected, boolean lock, UUID owner)
+      throws SQLException {
     try (var q =
         db.prepareStatement(
             "select version,title,signed_by_id,author_name,signed_at,state from books where"
-                + " book_id=? and carrier_type='item_book'"
+                + " book_id=? and carrier_type=? and owner_id is not distinct from ?"
                 + (lock ? " for update" : ""))) {
-      bind(q, id);
+      bind(q, id, owner == null ? "item_book" : "personal_notebook", owner);
       try (var r = q.executeQuery()) {
         if (!r.next()) throw new Failure("BOOK_NOT_FOUND");
         long version = r.getLong(1);
@@ -188,7 +256,7 @@ public final class Store implements BookService, AutoCloseable {
                 ? new Signature(
                     (UUID) r.getObject(3), r.getString(4), r.getTimestamp(5).toInstant())
                 : null;
-        return new Book(id, version, r.getString(2), sig, tree(db, id));
+        return new Book(id, version, r.getString(2), sig, tree(db, id), owner);
       }
     }
   }
@@ -250,8 +318,10 @@ public final class Store implements BookService, AutoCloseable {
       update(
           db,
           "insert into"
-              + " books(book_id,creation_operation_id,title,state,created_by_id,copied_from_book_id,copied_from_version,version)"
-              + " values(?,?,?,'editable',?,?,?,?)",
+              + " books(carrier_type,owner_id,book_id,creation_operation_id,title,state,created_by_id,copied_from_book_id,copied_from_version,version)"
+              + " values(?,?,?,?,?,'editable',?,?,?,?)",
+          b.owner() == null ? "item_book" : "personal_notebook",
+          b.owner(),
           b.id(),
           change.operation(),
           b.title(),

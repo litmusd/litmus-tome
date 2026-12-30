@@ -5,7 +5,14 @@ import static java.util.UUID.randomUUID;
 import java.time.Instant;
 import java.util.*;
 
-public record Book(UUID id, long version, String title, Signature signature, List<Part> parts) {
+public record Book(
+    UUID id, long version, String title, Signature signature, List<Part> parts, UUID owner) {
+  public static final int NOTEBOOK_LIMIT = 500000, ITEM_LIMIT = 50000;
+
+  public Book(UUID id, long version, String title, Signature signature, List<Part> parts) {
+    this(id, version, title, signature, parts, null);
+  }
+
   public record Signature(UUID actor, String name, Instant time) {}
 
   public record Part(UUID id, String title, List<Chapter> chapters) {
@@ -47,14 +54,14 @@ public record Book(UUID id, long version, String title, Signature signature, Lis
 
   public Book {
     parts = List.copyOf(parts);
-    measure(title, parts);
+    measure(title, parts, owner);
   }
 
   public int count() {
-    return measure(title, parts);
+    return measure(title, parts, owner);
   }
 
-  private static int measure(String title, List<Part> parts) {
+  private static int measure(String title, List<Part> parts, UUID owner) {
     int total = length(title, 64), chapters = 0, sections = 0;
     var ids = new HashSet<UUID>();
     ids.add(null);
@@ -72,7 +79,7 @@ public record Book(UUID id, long version, String title, Signature signature, Lis
         }
       }
     }
-    require(total <= 50000);
+    require(total <= (owner == null ? ITEM_LIMIT : NOTEBOOK_LIMIT));
     return total;
   }
 
@@ -109,6 +116,7 @@ public record Book(UUID id, long version, String title, Signature signature, Lis
   }
 
   public Book copy(boolean draft) {
+    if (owner != null) throw new Failure("BOOK_READONLY");
     return new Book(
         randomUUID(),
         1,
@@ -125,6 +133,7 @@ public record Book(UUID id, long version, String title, Signature signature, Lis
             heading == null ? old.title : heading,
             summary == null ? old.summary : summary,
             append ? old.text + body : body);
-    return new Book(id, version, title, signature, transform(false, s -> s == old ? updated : s));
+    return new Book(
+        id, version, title, signature, transform(false, s -> s == old ? updated : s), owner);
   }
 }
