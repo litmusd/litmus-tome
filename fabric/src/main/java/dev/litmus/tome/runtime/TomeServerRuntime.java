@@ -1,18 +1,18 @@
 package dev.litmus.tome.runtime;
 
 import dev.litmus.tome.Tome;
-import dev.litmus.tome.adapter.BookCarrierAdapter;
+import dev.litmus.tome.api.TomeApi.*;
+import dev.litmus.tome.server.Commands;
 import java.util.*;
-import java.util.concurrent.*;
 import net.fabricmc.fabric.api.networking.v1.*;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.entity.LecternBlockEntity;
 
 public class TomeServerRuntime {
   public final Database database = new Database();
   public final Saves saves = new Saves(database);
+  public final Commands api = new Commands(this);
 
   public interface Host {
     TomeServerRuntime tomeRuntime();
@@ -22,134 +22,109 @@ public class TomeServerRuntime {
     return ((Host) server).tomeRuntime();
   }
 
-  private final Map<ServerPlayer, dev.litmus.tome.server.BookSession> hands =
-      new IdentityHashMap<>();
+  private final Map<ServerPlayer, UUID> requests = new IdentityHashMap<>();
+  private final Map<ServerPlayer, Opened> screens = new IdentityHashMap<>();
 
-  public void open(ServerPlayer p, int slot) {
-    try {
-      var session = new dev.litmus.tome.server.BookSession(p, slot);
-      var previous = hands.put(p, session);
-      if (previous != null) previous.close();
-      session.read(
-          (book, error) -> {
-            if (hands.get(p) != session || !session.valid(p)) return;
-            var buf = PacketByteBufs.create();
-            buf.writeBoolean(false);
-            buf.writeUUID(session.token);
-            buf.writeUtf(error == null ? book.title() : error, 512);
-            ServerPlayNetworking.send(p, Tome.OPEN, buf);
-          });
-    } catch (dev.litmus.tome.core.Book.Failure failure) {
-      p.sendSystemMessage(net.minecraft.network.chat.Component.literal(failure.getMessage()));
-    }
+  public TomeServerRuntime() {
+    api.onAccessLost(
+        (p, token) -> {
+          if (matches(p, token)) {
+            screens.remove(p);
+            if (p.server.getPlayerList().getPlayer(p.getUUID()) == p
+                && ServerPlayNetworking.canSend(p, Tome.LOST)) {
+              var buf = PacketByteBufs.create();
+              buf.writeUUID(token);
+              ServerPlayNetworking.send(p, Tome.LOST, buf);
+            }
+          }
+        });
   }
 
-  private record Viewer(LecternBlockEntity desk, ItemStack stack, UUID token) {}
-
-  private final Map<ServerPlayer, Viewer> readers = new IdentityHashMap<>();
-
-  public UUID view(ServerPlayer p, LecternBlockEntity desk) {
-    var token = UUID.randomUUID();
-    readers.put(p, new Viewer(desk, desk.getBook(), token));
-    return token;
+  private boolean matches(ServerPlayer p, UUID token) {
+    var view = screens.get(p);
+    return view != null && view.session().equals(token);
   }
 
-  private boolean valid(ServerPlayer p, Viewer v) {
-    return p.level == v.desk.getLevel()
-        && Tome.near(p, v.desk)
-        && v.desk.getBook() == v.stack
-        && !v.stack.isEmpty()
-        && p.server.getPlayerList().getPlayer(p.getUUID()) == p;
-  }
-
-  public void take(ServerPlayer p, UUID token) {
-    var v = readers.get(p);
-    if (v == null || !token.equals(v.token) || !valid(p, v)) return;
-    var menu = v.desk.createMenu(0, p.getInventory(), p);
-    if (menu != null && menu.stillValid(p)) menu.clickMenuButton(p, 3);
-    tick();
-  }
-
-  private final Map<UUID, List<String>> memory = new ConcurrentHashMap<>();
-  private final ThreadPoolExecutor worker =
-      new ThreadPoolExecutor(
-          1,
-          1,
-          0,
-          TimeUnit.SECONDS,
-          new ArrayBlockingQueue<>(16),
-          new ThreadPoolExecutor.AbortPolicy());
-
-  public void seed(UUID id, List<String> pages) {
-    memory.put(id, List.copyOf(pages));
+  public void open(ServerPlayer p, Source source) {
+    var request = UUID.randomUUID();
+    requests.put(p, request);
+    api.openBook(
+        p,
+        source,
+        reply -> {
+          if (!requests.remove(p, request)) {
+            if (reply.value() != null) api.closeBook(p, reply.value().session());
+            return;
+          }
+          if (reply.error() != null) {
+            p.sendSystemMessage(Component.literal(reply.error()));
+            return;
+          }
+          var opened = reply.value();
+          var old = screens.put(p, opened);
+          if (old != null) api.closeBook(p, old.session());
+          var buf = PacketByteBufs.create();
+          buf.writeBoolean(source instanceof Lectern);
+          buf.writeUUID(opened.session());
+          buf.writeUtf(opened.header().title(), 512);
+          ServerPlayNetworking.send(p, Tome.OPEN, buf);
+        });
   }
 
   public void leave(ServerPlayer p, UUID token) {
-    var session = hands.get(p);
-    if (session != null && session.token.equals(token)) hands.remove(p).close();
-    var v = readers.get(p);
-    if (v != null && v.token.equals(token)) readers.remove(p);
-  }
-
-  public void page(ServerPlayer p, UUID token, int index) {
-    var v = readers.get(p);
-    if (v == null || !token.equals(v.token) || !valid(p, v) || index < 0) return;
-    var id = BookCarrierAdapter.read(v.stack).id();
-    if (id == null) return;
-    var server = p.server;
-    try {
-      worker.execute(
-          () -> {
-            var pages = memory.getOrDefault(id, List.of("Book unavailable"));
-            if (index >= pages.size()) return;
-            server.execute(
-                () -> {
-                  if (readers.get(p) != v || !valid(p, v)) return;
-                  var buf = PacketByteBufs.create();
-                  buf.writeUUID(token);
-                  buf.writeVarInt(index);
-                  buf.writeUtf(pages.get(index), 2048);
-                  ServerPlayNetworking.send(p, Tome.PAGE, buf);
-                });
-          });
-    } catch (RejectedExecutionException busy) {
-      p.sendSystemMessage(net.minecraft.network.chat.Component.literal("BOOK_BUSY"));
+    if (matches(p, token)) {
+      screens.remove(p);
+      api.closeBook(p, token);
     }
   }
 
+  public void take(ServerPlayer p, UUID token) {
+    if (matches(p, token)) api.take(p, token);
+  }
+
+  public void page(ServerPlayer p, UUID token, int index) {
+    if (!matches(p, token) || index < 0 || index > 500) return;
+    api.query(
+        p,
+        token,
+        screens.get(p).version(),
+        book -> {
+          StringBuilder body = new StringBuilder();
+          for (var part : book.parts())
+            for (var chapter : part.chapters())
+              for (var section : chapter.sections()) body.append(section.text()).append('\n');
+          int begin = 128 * index;
+          if (begin >= body.codePointCount(0, body.length())) return "";
+          int from = body.offsetByCodePoints(0, begin);
+          return body.substring(
+              from,
+              body.offsetByCodePoints(
+                  from, Math.min(128, body.codePointCount(from, body.length()))));
+        },
+        reply -> {
+          if (!matches(p, token)) return;
+          String value = reply.error() == null ? reply.value() : reply.error();
+          if (value.isEmpty() && index > 0) return;
+          var buf = PacketByteBufs.create();
+          buf.writeUUID(token);
+          buf.writeVarInt(index);
+          buf.writeUtf(value, 2048);
+          ServerPlayNetworking.send(p, Tome.PAGE, buf);
+        });
+  }
+
   public void tick() {
+    api.tick();
+    database.tick();
     saves.tick();
-    hands
-        .entrySet()
-        .removeIf(
-            e -> {
-              if (e.getValue().valid(e.getKey())) return false;
-              e.getValue().close();
-              return true;
-            });
-    readers
-        .entrySet()
-        .removeIf(
-            e -> {
-              var p = e.getKey();
-              var v = e.getValue();
-              if (valid(p, v)) return false;
-              if (p.connection != null && ServerPlayNetworking.canSend(p, Tome.LOST)) {
-                var buf = PacketByteBufs.create();
-                buf.writeUUID(v.token);
-                ServerPlayNetworking.send(p, Tome.LOST, buf);
-              }
-              return true;
-            });
+    requests.keySet().removeIf(p -> p.server.getPlayerList().getPlayer(p.getUUID()) != p);
   }
 
   public void close() {
+    api.close();
+    requests.clear();
+    screens.clear();
     saves.close();
-    hands.values().forEach(s -> s.close());
-    hands.clear();
     database.close();
-    readers.clear();
-    worker.shutdownNow();
-    memory.clear();
   }
 }

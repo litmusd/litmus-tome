@@ -14,16 +14,53 @@ public final class BookSession {
   private final net.minecraft.world.level.Level level;
   private final TomeServerRuntime runtime;
   private Held held;
+  private Borrowed borrowed;
+
+  public ServerPlayer owner() {
+    return player;
+  }
+
+  public long version() {
+    return version;
+  }
+
+  public void take() {
+    if (!valid(player) || borrowed == null || borrowed.desk() == null) return;
+    var menu = borrowed.desk().createMenu(0, player.getInventory(), player);
+    if (menu != null && menu.stillValid(player)) menu.clickMenuButton(player, 3);
+  }
+
   private Book draft;
   private UUID id;
   private long version;
   private boolean closed;
+  private UUID unresolved;
+
+  private void reconcile(UUID op, Result receipt) {
+    if (op.equals(unresolved)
+        && receipt != null
+        && receipt.id().equals(id)
+        && receipt.version() == version + 1
+        && valid(player)) {
+      version = receipt.version();
+      unresolved = null;
+    }
+  }
 
   public BookSession(ServerPlayer p, int slot) {
+    this(p, new dev.litmus.tome.api.TomeApi.Personal(slot));
+  }
+
+  public BookSession(ServerPlayer p, dev.litmus.tome.api.TomeApi.Source source) {
     player = p;
     level = p.level;
     runtime = TomeServerRuntime.get(p.server);
-    held = Held.capture(p, slot);
+    if (!(source instanceof dev.litmus.tome.api.TomeApi.Personal personal)) {
+      borrowed = Borrowed.bind(p, source);
+      id = borrowed.id();
+      return;
+    }
+    held = Held.capture(p, personal.slot());
     id = held.header().id();
     if (id == null) {
       if (!held.header().state().equals("blank")) throw new Failure("BOOK_NOT_MANAGED");
@@ -42,7 +79,7 @@ public final class BookSession {
         && !p.isSpectator()
         && p.level == level
         && p.server.getPlayerList().getPlayer(p.getUUID()) == p
-        && held.valid(p);
+        && (held == null ? borrowed.valid().getAsBoolean() : held.valid(p));
   }
 
   public void read(BiConsumer<Book, String> done) {
@@ -70,10 +107,10 @@ public final class BookSession {
             return;
           }
           if (version == 0) {
-            if (runtime.saves.busy(player)) {
+            if (held != null && runtime.saves.busy(player)) {
               done.accept(null, "BOOK_BUSY");
               return;
-            } else {
+            } else if (held != null) {
               Saves.repair(held, book);
               held = Held.capture(player, held.slot());
             }
@@ -86,6 +123,8 @@ public final class BookSession {
   public void mutate(
       UUID op, long expected, Mutation action, int target, BiConsumer<Result, String> done) {
     if (!valid(player)) throw new Failure("BOOK_ACCESS_LOST");
+    if (held == null) throw new Failure("BOOK_READONLY");
+    if (op == null) throw new Failure("BOOK_SOURCE_CHANGED");
     String rejected = "BOOK_VERSION_CONFLICT";
     if (version == expected && (id == null || version != 0)) {
       try {
@@ -106,6 +145,7 @@ public final class BookSession {
             done.accept(null, "BOOK_ACCESS_LOST");
             return;
           }
+          reconcile(op, receipt);
           done.accept(receipt, error != null ? error : receipt == null ? reason : null);
         });
   }
@@ -120,6 +160,8 @@ public final class BookSession {
         target,
         change,
         (result, error) -> {
+          if ("OUTCOME_UNKNOWN".equals(error)) unresolved = op;
+          else if (result != null && result.replay()) reconcile(op, result);
           if (error == null && !result.replay() && !closed && !(action instanceof Copy)) {
             held = Held.capture(player, held.slot());
             id = result.id();

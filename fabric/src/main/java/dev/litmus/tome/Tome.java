@@ -38,10 +38,16 @@ public class Tome implements ModInitializer {
         (player, level, hand) -> {
           var item = player.getItemInHand(hand);
           var header = BookCarrierAdapter.read(item);
-          if (header == null) return InteractionResultHolder.pass(item);
+          if (header == null
+              || (header.state().equals("legacy")
+                  && item.is(net.minecraft.world.item.Items.WRITTEN_BOOK)))
+            return InteractionResultHolder.pass(item);
           if (player instanceof ServerPlayer p && ServerPlayNetworking.canSend(p, OPEN)) {
             TomeServerRuntime.get(p.server)
-                .open(p, hand == InteractionHand.MAIN_HAND ? p.getInventory().selected : 40);
+                .open(
+                    p,
+                    new dev.litmus.tome.api.TomeApi.Personal(
+                        hand == InteractionHand.MAIN_HAND ? p.getInventory().selected : 40));
           }
           return InteractionResultHolder.success(item);
         });
@@ -53,11 +59,7 @@ public class Tome implements ModInitializer {
           if (player instanceof ServerPlayer p
               && ServerPlayNetworking.canSend(p, OPEN)
               && near(p, desk)) {
-            var buf = PacketByteBufs.create();
-            buf.writeBoolean(true);
-            buf.writeUUID(TomeServerRuntime.get(p.server).view(p, desk));
-            buf.writeUtf(BookCarrierAdapter.read(desk.getBook()).title(), 512);
-            ServerPlayNetworking.send(p, OPEN, buf);
+            TomeServerRuntime.get(p.server).open(p, new dev.litmus.tome.api.TomeApi.Lectern(pos));
           }
           return InteractionResult.SUCCESS;
         });
