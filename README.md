@@ -1,6 +1,32 @@
 # Litmus Tome
 
-Litmus Tome is a planned standalone Fabric mod for Minecraft 1.19.4. It gives players and bots physical books and personal notebooks. This repository currently contains specifications only. The target stack is Java 17, Gradle Kotlin DSL and PostgreSQL. Neither building nor running Tome requires another Litmus checkout.
+Litmus Tome is a standalone Fabric mod for Minecraft 1.19.4. Phases 0–2 provide a basic human reader, PostgreSQL item books and a server-side command API. The full editor, legacy import and personal notebooks belong to later phases.
+
+## Build and run
+
+Use Java 17 and run `./gradlew clean build`. Install the Fabric jar from `fabric/build/libs` on both client and server with Fabric API. PostgreSQL JDBC and HikariCP ship inside the jar. Carpet is optional. Use `-PwithoutCarpet` to omit it at development runtime.
+
+Create `config/litmus-tome.json` in the logical server's working directory. For Loom use `fabric/run/config`. Give each world a separate schema and a PostgreSQL role with permission to create and migrate it.
+
+```json
+{
+  "url": "jdbc:postgresql://127.0.0.1:5432/minecraft",
+  "username": "tome",
+  "schema": "tome_world",
+  "pool": 2,
+  "queue": 4
+}
+```
+
+Set `LITMUS_TOME_DB_PASSWORD` in the server environment. It overrides the optional password field. Startup binds the schema to the save's `world_uuid`. Missing configuration or failed initialization disables storage until restart. Vanilla edits and managed cloning stay blocked. Stop the server and drain writes before backing up the world and database together. Restore both from the same recovery point.
+
+## Server commands
+
+Use `dev.litmus.tome.api.TomeApi.get(server)` on the server thread. Check `capabilities()` for `tome.item_book.v1`. The runtime checks database health asynchronously every 100 ticks. Header observation reads only local NBT.
+
+Open a personal slot, current menu slot or lectern. Keep the returned session and version. Directory pages and section offsets start at zero. Pass a null parent for parts. Follow the returned version after each mutation and reuse the original operation UUID to reconcile uncertain outcomes. Copies use the open personal source and a distinct blank slot. Choose PRESERVE or AS_DRAFT. Close sessions and unregister access-loss listeners when finished.
+
+See [verification evidence and gaps](docs/verification.md) for the optional PostgreSQL and Carpet tests.
 
 ## Design specifications
 
@@ -16,7 +42,7 @@ Start by verifying vanilla interactions and login compatibility in Phase 0. Foll
 
 ## Implementation specifications
 
-Use the case IDs below to link tests to verification records. All cases await implementation. The [roadmap](specs/roadmap.md) defines scope and the [constitution](specs/constitution.md) applies throughout.
+Use the case IDs below to link tests to verification records. The [roadmap](specs/roadmap.md) defines scope and the [constitution](specs/constitution.md) applies throughout.
 
 - [Phase 0 — Fabric compatibility](specs/phases/0-fabric.md)
 - [Phase 1 — First save, transactions and delivery](specs/phases/1-persistence.md)
