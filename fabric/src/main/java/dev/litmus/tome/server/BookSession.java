@@ -13,6 +13,7 @@ public final class BookSession {
   private final ServerPlayer player;
   private final net.minecraft.world.level.Level level;
   private final TomeServerRuntime runtime;
+  private final UUID notebookOwner;
   private Held held;
   private Borrowed borrowed;
 
@@ -55,6 +56,11 @@ public final class BookSession {
     player = p;
     level = p.level;
     runtime = TomeServerRuntime.get(p.server);
+    notebookOwner = source instanceof dev.litmus.tome.api.TomeApi.Notebook ? p.getUUID() : null;
+    if (notebookOwner != null) {
+      if (!runtime.database.notebooksReady()) throw new Failure("BOOK_STORAGE_UNAVAILABLE");
+      return;
+    }
     if (!(source instanceof dev.litmus.tome.api.TomeApi.Personal personal)) {
       borrowed = Borrowed.bind(p, source);
       id = borrowed.id();
@@ -79,7 +85,9 @@ public final class BookSession {
         && !p.isSpectator()
         && p.level == level
         && p.server.getPlayerList().getPlayer(p.getUUID()) == p
-        && (held == null ? borrowed.valid().getAsBoolean() : held.valid(p));
+        && (notebookOwner != null
+            ? notebookOwner.equals(p.getUUID())
+            : held == null ? borrowed.valid().getAsBoolean() : held.valid(p));
   }
 
   public void read(BiConsumer<Book, String> done) {
@@ -92,7 +100,12 @@ public final class BookSession {
     long expected = version;
     runtime.database.submit(
         player.server,
-        store -> store.read(bookId, expected),
+        store ->
+            notebookOwner == null
+                ? store.read(bookId, expected)
+                : bookId == null
+                    ? store.notebook(notebookOwner)
+                    : store.readNotebook(notebookOwner, bookId, expected),
         (book, error) -> {
           if (!valid(player)) {
             done.accept(null, "BOOK_ACCESS_LOST");
@@ -114,6 +127,7 @@ public final class BookSession {
               Saves.repair(held, book);
               held = Held.capture(player, held.slot());
             }
+            id = book.id();
             version = book.version();
           }
           done.accept(book, null);
@@ -123,7 +137,8 @@ public final class BookSession {
   public void mutate(
       UUID op, long expected, Mutation action, int target, BiConsumer<Result, String> done) {
     if (!valid(player)) throw new Failure("BOOK_ACCESS_LOST");
-    if (held == null) throw new Failure("BOOK_READONLY");
+    if (held == null && (notebookOwner == null || action instanceof Sign || action instanceof Copy))
+      throw new Failure("BOOK_READONLY");
     if (op == null) throw new Failure("BOOK_SOURCE_CHANGED");
     String rejected = "BOOK_VERSION_CONFLICT";
     if (version == expected && (id == null || version != 0)) {
@@ -139,7 +154,7 @@ public final class BookSession {
     var actor = player.getUUID();
     runtime.database.submit(
         player.server,
-        db -> db.receipt(op, actor),
+        db -> notebookOwner == null ? db.receipt(op, actor) : db.notebookReceipt(op, actor),
         (receipt, error) -> {
           if (!valid(player)) {
             done.accept(null, "BOOK_ACCESS_LOST");
@@ -154,6 +169,29 @@ public final class BookSession {
     var change =
         new Change(
             op, player.getUUID(), player.getGameProfile().getName(), id, version, draft, action);
+    if (notebookOwner != null) {
+      runtime.database.submit(
+          player.server,
+          db -> db.saveNotebook(change),
+          (result, error) -> {
+            if (!valid(player)) {
+              // A closed editor cannot undo a committed write. Return only its receipt.
+              done.accept(
+                  result == null
+                      ? null
+                      : new Result(result.id(), result.version(), result.replay(), null),
+                  error);
+              return;
+            }
+            if ("OUTCOME_UNKNOWN".equals(error)) unresolved = op;
+            if (result != null) {
+              if (result.replay()) reconcile(op, result);
+              else version = result.version();
+            }
+            done.accept(result, error);
+          });
+      return;
+    }
     runtime.saves.save(
         player,
         held,

@@ -15,7 +15,7 @@ import net.minecraft.world.item.*;
 class AccessProbe {
   static void run(ServerPlayer p) {
     var api = TomeApi.get(p.server);
-    require(api.capabilities().equals(Set.of("tome.item_book.v1")));
+    require(api.capabilities().contains("tome.item_book.v1"));
     var db = TomeServerRuntime.get(p.server).database;
     long submitted = db.submissions();
     for (int i = 0; i < 20; i++)

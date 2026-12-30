@@ -14,7 +14,10 @@ public interface TomeApi {
     return TomeServerRuntime.get(server).api;
   }
 
-  sealed interface Source permits Personal, ContainerSlot, Lectern {}
+  sealed interface Source permits Personal, ContainerSlot, Lectern, Notebook {}
+
+  /** Private notebook of the authenticated player in this world. */
+  record Notebook() implements Source {}
 
   record Personal(int slot) implements Source {}
 
@@ -142,6 +145,8 @@ public interface TomeApi {
       int blankSlot,
       CopyMode mode,
       Consumer<Reply<Outcome>> done);
+
+  void notebookReceipt(ServerPlayer p, UUID operation, Consumer<Reply<Outcome>> done);
 
   void receipt(ServerPlayer p, UUID operation, Consumer<Reply<Outcome>> done);
 }

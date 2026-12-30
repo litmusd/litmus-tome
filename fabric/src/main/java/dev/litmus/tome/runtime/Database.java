@@ -14,6 +14,12 @@ import net.minecraft.world.level.storage.LevelResource;
 public final class Database {
   private volatile Store store;
   private volatile boolean healthy;
+  private boolean notebooks;
+
+  public boolean notebooksReady() {
+    return ready() && notebooks;
+  }
+
   private int ticks;
   private boolean checking;
   private MinecraftServer owner;
@@ -52,7 +58,10 @@ public final class Database {
     lifecycle.execute(
         () -> {
           try {
-            var cfg = new Gson().fromJson(Files.readString(config), Store.Config.class);
+            var json =
+                com.google.gson.JsonParser.parseString(Files.readString(config)).getAsJsonObject();
+            var cfg = new Gson().fromJson(json, Store.Config.class);
+            notebooks = !json.has("notebooks") || json.get("notebooks").getAsBoolean();
             String password = System.getenv("LITMUS_TOME_DB_PASSWORD");
             if (password != null)
               cfg =

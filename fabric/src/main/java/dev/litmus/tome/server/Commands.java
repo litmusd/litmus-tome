@@ -22,6 +22,7 @@ public final class Commands implements TomeApi {
   }
 
   public Set<String> capabilities() {
+    if (runtime.database.notebooksReady()) return Set.of("tome.item_book.v1", "tome.notebook.v1");
     return runtime.database.ready() ? Set.of("tome.item_book.v1") : Set.of();
   }
 
@@ -95,6 +96,8 @@ public final class Commands implements TomeApi {
           if (!current(p) || !p.isAlive() || p.isSpectator()) throw new Failure("BOOK_ACCESS_LOST");
           if (sessions.values().stream().filter(s -> s.owner() == p).count() >= 32)
             throw new Failure("BOOK_BUSY");
+          if (source instanceof Notebook && !runtime.database.notebooksReady())
+            throw new Failure("BOOK_STORAGE_UNAVAILABLE");
           var s = new BookSession(p, source);
           sessions.put(s.token, s);
           s.read(
@@ -338,6 +341,22 @@ public final class Commands implements TomeApi {
   }
 
   public void receipt(ServerPlayer p, UUID op, Consumer<Reply<Outcome>> done) {
+    receipt(p, op, false, done);
+  }
+
+  public void notebookReceipt(ServerPlayer p, UUID op, Consumer<Reply<Outcome>> done) {
+    receipt(p, op, true, done);
+  }
+
+  private void receipt(ServerPlayer p, UUID op, boolean notebook, Consumer<Reply<Outcome>> done) {
+    if (op == null) {
+      done.accept(result(null, "BOOK_SOURCE_CHANGED"));
+      return;
+    }
+    if (notebook && !runtime.database.notebooksReady()) {
+      done.accept(result(null, "BOOK_STORAGE_UNAVAILABLE"));
+      return;
+    }
     if (!current(p)) {
       done.accept(result(null, "BOOK_ACCESS_LOST"));
       return;
@@ -345,7 +364,7 @@ public final class Commands implements TomeApi {
     var actor = p.getUUID();
     runtime.database.submit(
         p.server,
-        db -> db.receipt(op, actor),
+        db -> notebook ? db.notebookReceipt(op, actor) : db.receipt(op, actor),
         (value, error) -> {
           if (current(p))
             done.accept(result(value, error == null && value == null ? "BOOK_NOT_FOUND" : error));

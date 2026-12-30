@@ -1,11 +1,12 @@
 // Opt-in dev server only. Run from root with -I fabric/probe.gradle :fabric:runServer
 gradle.projectsEvaluated {
     def fabric = gradle.rootProject.project(':fabric')
+    def entry = fabric.hasProperty('notebookProbe') ? 'NotebookProbe' : 'Probe'
     fabric.sourceSets.main.java.srcDir('src/probe/java')
     fabric.tasks.processResources {
-        inputs.property('tomeProbe', true)
+        inputs.property('tomeProbe', entry)
         filesMatching('fabric.mod.json') {
-            filter { it.replace('"dev.litmus.tome.Tome"', '"dev.litmus.tome.Tome","dev.litmus.tome.Probe"') }
+            filter { it.replace('"dev.litmus.tome.Tome"', '"dev.litmus.tome.Tome","dev.litmus.tome.' + entry + '"') }
         }
     }
 }
