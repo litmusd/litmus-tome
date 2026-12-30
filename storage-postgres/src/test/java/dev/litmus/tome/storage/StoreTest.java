@@ -47,6 +47,11 @@ class StoreTest {
       try (var conn = DriverManager.getConnection(url, "postgres", "");
           var st = conn.createStatement()) {
         st.execute("set search_path to " + schema);
+        st.execute("update tome_meta set world_uuid=gen_random_uuid()");
+        assertThrows(Book.Failure.class, db::healthy);
+        assertThrows(Book.Failure.class, () -> db.read(b.id(), 2));
+        st.execute("update tome_meta set world_uuid='" + world + "'");
+        assertTrue(db.healthy());
         st.execute("alter table operation_receipts add constraint fault check(false) not valid");
         assertThrows(
             Exception.class,

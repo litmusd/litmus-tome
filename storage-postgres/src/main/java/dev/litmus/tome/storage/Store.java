@@ -27,8 +27,14 @@ public final class Store implements BookService, AutoCloseable {
   }
 
   private final HikariDataSource pool;
+  private final UUID binding;
+
+  public boolean healthy() {
+    return transaction(false, db -> true);
+  }
 
   public Store(Config cfg, UUID world) {
+    binding = world;
     var h = new HikariConfig();
     h.setJdbcUrl(cfg.url);
     h.setUsername(cfg.username);
@@ -94,6 +100,11 @@ public final class Store implements BookService, AutoCloseable {
         db.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
       }
       db.setAutoCommit(false);
+      try (var q = db.prepareStatement("select world_uuid from tome_meta where schema_version=1");
+          var row = q.executeQuery()) {
+        if (!row.next() || !binding.equals(row.getObject(1)))
+          throw new Failure("BOOK_STORAGE_UNAVAILABLE");
+      }
       T value = work.run(db);
       committing = write;
       db.commit();

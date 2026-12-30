@@ -13,11 +13,40 @@ import net.minecraft.world.level.storage.LevelResource;
 
 public final class Database {
   private volatile Store store;
+  private volatile boolean healthy;
+  private int ticks;
+  private boolean checking;
+  private MinecraftServer owner;
+  private long submitted;
+
+  public long submissions() {
+    return submitted;
+  }
+
+  public int capacity() {
+    return workers.getMaximumPoolSize()
+        + workers.getQueue().size()
+        + workers.getQueue().remainingCapacity();
+  }
+
+  public void tick() {
+    if (workers == null || checking || ++ticks % 100 != 0) return;
+    checking = true;
+    submit(
+        owner,
+        Store::healthy,
+        (ok, error) -> {
+          checking = false;
+          if (!"BOOK_BUSY".equals(error)) healthy = Boolean.TRUE.equals(ok);
+        });
+  }
+
   private volatile boolean stopped;
   private volatile ThreadPoolExecutor workers;
   private final ExecutorService lifecycle = Executors.newSingleThreadExecutor();
 
   public void start(MinecraftServer server) {
+    owner = server;
     Path root = server.getWorldPath(LevelResource.ROOT),
         config = FabricLoader.getInstance().getConfigDir().resolve("litmus-tome.json");
     lifecycle.execute(
@@ -34,6 +63,7 @@ public final class Database {
               Files.writeString(file, UUID.randomUUID().toString(), StandardOpenOption.CREATE_NEW);
             var world = UUID.fromString(Files.readString(file).trim());
             store = new Store(cfg, world);
+            healthy = true;
             workers =
                 new ThreadPoolExecutor(
                     cfg.pool(),
@@ -50,16 +80,17 @@ public final class Database {
   }
 
   public boolean ready() {
-    return !stopped && workers != null;
+    return !stopped && workers != null && healthy;
   }
 
   public <T> void submit(
       MinecraftServer server, Function<Store, T> task, BiConsumer<T, String> done) {
-    if (!ready()) {
+    if (stopped || workers == null) {
       done.accept(null, "BOOK_STORAGE_UNAVAILABLE");
       return;
     }
     try {
+      submitted++;
       workers.execute(
           () -> {
             T value = null;
@@ -71,6 +102,8 @@ public final class Database {
             } catch (RuntimeException e) {
               error = "BOOK_STORAGE_UNAVAILABLE";
             }
+            if ("BOOK_STORAGE_UNAVAILABLE".equals(error) || "OUTCOME_UNKNOWN".equals(error))
+              healthy = false;
             T result = value;
             String failure = error;
             if (!stopped)
