@@ -8,6 +8,22 @@ import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 
 public class TomeClient implements ClientModInitializer {
   public void onInitializeClient() {
+    var shortcut =
+        net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper.registerKeyBinding(
+            new net.minecraft.client.KeyMapping(
+                "key.litmus_tome.notebook",
+                org.lwjgl.glfw.GLFW.GLFW_KEY_N,
+                "key.categories.inventory"));
+    net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(
+        c -> {
+          while (shortcut.consumeClick()) {
+            if (c.screen == null
+                && c.player != null
+                && c.player.isAlive()
+                && ClientPlayNetworking.canSend(Tome.NOTEBOOK))
+              ClientPlayNetworking.send(Tome.NOTEBOOK, PacketByteBufs.create());
+          }
+        });
     net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback.EVENT.register(
         (stack, context, lines) -> {
           var h = dev.litmus.tome.adapter.BookCarrierAdapter.read(stack);
@@ -59,13 +75,20 @@ public class TomeClient implements ClientModInitializer {
         Tome.OPEN,
         (c, h, d, w) -> {
           boolean lectern = d.readBoolean();
+          boolean notebook = d.readBoolean();
           var token = d.readUUID();
           String title = d.readUtf(512);
           long version = d.readLong();
           c.execute(
               () -> {
-                if (c.getConnection() == h)
-                  c.setScreen(new EditorScreen(token, version, lectern, title));
+                if (c.getConnection() != h) return;
+                if (notebook && (c.screen != null || c.player == null || !c.player.isAlive())) {
+                  var close = PacketByteBufs.create();
+                  close.writeUUID(token);
+                  ClientPlayNetworking.send(Tome.CLOSE, close);
+                  return;
+                }
+                c.setScreen(new EditorScreen(token, version, lectern, notebook, title));
               });
         });
     ClientPlayNetworking.registerGlobalReceiver(

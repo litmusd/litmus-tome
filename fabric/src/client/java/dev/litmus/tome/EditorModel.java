@@ -15,7 +15,24 @@ final class EditorModel {
   }
 
   final UUID token;
-  final boolean lectern;
+  final boolean lectern, notebook;
+
+  int count() {
+    return info == null
+        ? 0
+        : info.count() + draft.size() - draft.saved.codePointCount(0, draft.saved.length());
+  }
+
+  boolean itemActions() {
+    return !lectern && !notebook;
+  }
+
+  int limit() {
+    return notebook
+        ? dev.litmus.tome.core.Book.NOTEBOOK_LIMIT
+        : dev.litmus.tome.core.Book.ITEM_LIMIT;
+  }
+
   long version;
   Info info;
   final Draft draft = new Draft();
@@ -26,10 +43,11 @@ final class EditorModel {
   boolean lost;
   final Runnable refresh;
 
-  EditorModel(UUID token, long version, boolean lectern, Runnable refresh) {
+  EditorModel(UUID token, long version, boolean lectern, boolean notebook, Runnable refresh) {
     this.token = token;
     this.version = version;
     this.lectern = lectern;
+    this.notebook = notebook;
     this.refresh = refresh;
   }
 

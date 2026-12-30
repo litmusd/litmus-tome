@@ -14,12 +14,13 @@ import net.minecraft.world.level.block.entity.LecternBlockEntity;
 
 public class Tome implements ModInitializer {
   public static final ResourceLocation LOGIN = new ResourceLocation("litmus_tome", "login"),
+      NOTEBOOK = new ResourceLocation("litmus_tome", "notebook"),
       IMPORT = new ResourceLocation("litmus_tome", "import"),
       OPEN = new ResourceLocation("litmus_tome", "open"),
       CLOSE = new ResourceLocation("litmus_tome", "close"),
       LOST = new ResourceLocation("litmus_tome", "lost"),
       TAKE = new ResourceLocation("litmus_tome", "take");
-  public static final int VERSION = 4;
+  public static final int VERSION = 5;
 
   public void onInitialize() {
     dev.litmus.tome.net.EditorPackets.register();
@@ -34,6 +35,17 @@ public class Tome implements ModInitializer {
         (server, handler, ok, data, sync, sender) -> {
           if (!ok || data.readableBytes() != 4 || data.readInt() != VERSION)
             handler.disconnect(Component.literal("Compatible Litmus Tome required"));
+        });
+    ServerPlayNetworking.registerGlobalReceiver(
+        NOTEBOOK,
+        (server, p, handler, data, sender) -> {
+          if (data.isReadable()) return;
+          server.execute(
+              () -> {
+                if (server.getPlayerList().getPlayer(p.getUUID()) == p
+                    && ServerPlayNetworking.canSend(p, OPEN))
+                  TomeServerRuntime.get(server).open(p, new dev.litmus.tome.api.TomeApi.Notebook());
+              });
         });
     UseItemCallback.EVENT.register(
         (player, level, hand) -> {

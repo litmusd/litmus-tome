@@ -50,9 +50,9 @@ final class EditorScreen extends Screen {
     return Component.literal(s);
   }
 
-  EditorScreen(UUID token, long version, boolean lectern, String title) {
+  EditorScreen(UUID token, long version, boolean lectern, boolean notebook, String title) {
     super(label(title));
-    model = new EditorModel(token, version, lectern, this::layout);
+    model = new EditorModel(token, version, lectern, notebook, this::layout);
   }
 
   @Override
@@ -106,7 +106,8 @@ final class EditorScreen extends Screen {
             onClose();
           });
     if (model.editable()) {
-      button("Sign", width - 187, 7, 38, editable, () -> guard(() -> editTitle(Action.SIGN)));
+      if (model.itemActions())
+        button("Sign", width - 187, 7, 38, editable, () -> guard(() -> editTitle(Action.SIGN)));
       save = button("Save", width - 91, 7, 40, editable && d.dirty(), () -> model.save(() -> {}));
       button("Rename", width - 146, 7, 52, editable, () -> guard(() -> editTitle(Action.RENAME)));
     }
@@ -118,7 +119,7 @@ final class EditorScreen extends Screen {
           66,
           true,
           () -> minecraft.keyboardHandler.setClipboard(d.body));
-    if (!model.lectern && !model.lost && model.info != null) {
+    if (model.itemActions() && !model.lost && model.info != null) {
       copyButton = button("Copy", width - 230, 7, 40, false, () -> guard(this::offer));
       updateCopy();
     }
@@ -486,10 +487,18 @@ final class EditorScreen extends Screen {
     else {
       var d = model.draft;
       var info = model.info;
-      text(pose, info == null ? title.getString() : info.title(), 11, 12, width - 245, 0xffdd97);
       text(
           pose,
-          info == null ? "Loading…" : info.state().toUpperCase(Locale.ROOT),
+          info == null ? title.getString() : info.title(),
+          11,
+          12,
+          width - (model.itemActions() ? 245 : 160),
+          0xffdd97);
+      text(
+          pose,
+          info == null
+              ? "Loading…"
+              : model.notebook ? "NOTEBOOK" : info.state().toUpperCase(Locale.ROOT),
           11,
           33,
           split - 10,
@@ -503,15 +512,20 @@ final class EditorScreen extends Screen {
           width - split - 15,
           0xffffff);
       text(pose, model.busy() ? "Working…" : model.notice, 11, height - 32, width - 22, 0xffda95);
-      int count =
-          info == null ? 0 : info.count() + d.size() - d.saved.codePointCount(0, d.saved.length());
+      int count = model.count();
       text(
           pose,
-          "Book " + count + " / 50000    Section " + d.size() + " / 5000",
+          (model.notebook ? "Notes " : "Book ")
+              + count
+              + " / "
+              + model.limit()
+              + "    Section "
+              + d.size()
+              + " / 5000",
           11,
           height - 17,
           width - 22,
-          count > 50000 || d.size() > 5000 ? 0xff7766 : 0xaecacf);
+          count > model.limit() || d.size() > 5000 ? 0xff7766 : 0xaecacf);
     }
     super.render(pose, x, y, delta);
   }

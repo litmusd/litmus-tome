@@ -101,6 +101,7 @@ public class TomeServerRuntime {
   }
 
   public void open(ServerPlayer p, Source source) {
+    if (source instanceof Notebook && (requests.containsKey(p) || screens.containsKey(p))) return;
     var request = UUID.randomUUID();
     requests.put(p, request);
     api.openBook(
@@ -120,6 +121,7 @@ public class TomeServerRuntime {
           if (old != null) api.closeBook(p, old.session());
           var buf = PacketByteBufs.create();
           buf.writeBoolean(source instanceof Lectern);
+          buf.writeBoolean(source instanceof Notebook);
           buf.writeUUID(opened.session());
           buf.writeUtf(opened.header().title(), 512);
           buf.writeLong(opened.version());
