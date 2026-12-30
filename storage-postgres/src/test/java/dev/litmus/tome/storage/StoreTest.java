@@ -213,4 +213,65 @@ class StoreTest {
       assertTrue(db.read(b.id(), 13).parts().isEmpty());
     }
   }
+
+  @Test
+  void incrementalFullBook() {
+    var actor = randomUUID();
+    try (var db =
+        new Store(
+            new Store.Config(
+                System.getenv("TOME_TEST_DB"),
+                "postgres",
+                "",
+                "t" + randomUUID().toString().replace("-", ""),
+                2,
+                4),
+            randomUUID())) {
+      var entries = new java.util.ArrayList<Book.Section>();
+      for (int i = 0; i < 10; i++) entries.add(new Book.Section(randomUUID(), "s", "", ""));
+      var chapter = new Book.Chapter(randomUUID(), "c", "", entries);
+      var draft =
+          new Book(
+              null,
+              0,
+              "b",
+              null,
+              java.util.List.of(new Book.Part(randomUUID(), "p", java.util.List.of(chapter))));
+      var b = draft;
+      for (int i = 0; i < 10; i++) {
+        String content = "😀".repeat(i == 9 ? 4987 : 5000);
+        var id = entries.get(i).id();
+        b =
+            db.save(
+                    new Change(
+                        randomUUID(),
+                        actor,
+                        "A",
+                        b.id(),
+                        b.version(),
+                        draft,
+                        new Write(id, content, false, null, null)))
+                .book();
+        assertEquals(content, db.read(b.id(), b.version()).section(id).text());
+      }
+      var full = b;
+      assertEquals(50000, full.count());
+      assertEquals(
+          "BOOK_CAPACITY_EXCEEDED",
+          assertThrows(
+                  Book.Failure.class,
+                  () ->
+                      db.save(
+                          new Change(
+                              randomUUID(),
+                              actor,
+                              "A",
+                              full.id(),
+                              10,
+                              null,
+                              new Write(entries.get(9).id(), "x", true, null, null))))
+              .getMessage());
+      assertEquals(full, db.read(full.id(), 10));
+    }
+  }
 }

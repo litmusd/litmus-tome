@@ -40,7 +40,7 @@ public class TomeServerRuntime {
         });
   }
 
-  private boolean matches(ServerPlayer p, UUID token) {
+  public boolean matches(ServerPlayer p, UUID token) {
     var view = screens.get(p);
     return view != null && view.session().equals(token);
   }
@@ -67,6 +67,7 @@ public class TomeServerRuntime {
           buf.writeBoolean(source instanceof Lectern);
           buf.writeUUID(opened.session());
           buf.writeUtf(opened.header().title(), 512);
+          buf.writeLong(opened.version());
           ServerPlayNetworking.send(p, Tome.OPEN, buf);
         });
   }

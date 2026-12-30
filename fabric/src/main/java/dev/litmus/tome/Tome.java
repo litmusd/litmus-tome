@@ -22,6 +22,7 @@ public class Tome implements ModInitializer {
   public static final int VERSION = 1;
 
   public void onInitialize() {
+    dev.litmus.tome.net.EditorPackets.register();
     ServerLifecycleEvents.SERVER_STARTING.register(s -> TomeServerRuntime.get(s).database.start(s));
     ServerTickEvents.END_SERVER_TICK.register(s -> TomeServerRuntime.get(s).tick());
     ServerLifecycleEvents.SERVER_STOPPING.register(s -> TomeServerRuntime.get(s).close());
