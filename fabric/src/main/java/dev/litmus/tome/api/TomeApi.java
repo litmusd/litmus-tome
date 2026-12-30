@@ -41,6 +41,24 @@ public interface TomeApi {
 
   record Reply<T>(T value, String error) {}
 
+  enum NodeOp {
+    CREATE_NODE,
+    UPDATE_NODE,
+    MOVE_NODE,
+    REORDER_SIBLINGS,
+    DELETE_NODE
+  }
+
+  record Edit(NodeOp op, UUID node, UUID parent, int index, String title, String summary) {}
+
+  void manageOutline(
+      ServerPlayer p,
+      UUID token,
+      long version,
+      UUID operation,
+      Edit edit,
+      Consumer<Reply<Outcome>> done);
+
   enum Mode {
     REPLACE,
     APPEND

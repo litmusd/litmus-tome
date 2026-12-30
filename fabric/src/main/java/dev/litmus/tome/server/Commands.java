@@ -228,6 +228,29 @@ public final class Commands implements TomeApi {
                     }));
   }
 
+  public void manageOutline(
+      ServerPlayer p,
+      UUID token,
+      long version,
+      UUID operation,
+      Edit edit,
+      Consumer<Reply<Outcome>> done) {
+    mutate(
+        p,
+        token,
+        version,
+        operation,
+        new Outline(
+            edit.op().name(),
+            edit.node(),
+            edit.parent(),
+            edit.index(),
+            edit.title(),
+            edit.summary()),
+        -1,
+        done);
+  }
+
   public void renameBook(
       ServerPlayer p,
       UUID token,

@@ -6,7 +6,10 @@ import java.time.Instant;
 import java.util.*;
 
 public interface BookService {
-  sealed interface Mutation permits Rename, Sign, Write, Copy {}
+  sealed interface Mutation permits Rename, Sign, Write, Copy, Outline {}
+
+  record Outline(String op, UUID node, UUID parent, int index, String title, String summary)
+      implements Mutation {}
 
   record Rename(String title) implements Mutation {}
 
@@ -42,6 +45,7 @@ public interface BookService {
         return current.copy(copy.asDraft);
       }
       if (current.signature() != null) throw new Failure("BOOK_READONLY");
+      if (action instanceof Outline o) current = OutlineEditor.apply(current, o);
       if (action instanceof Write w)
         current = current.write(w.section, w.text, w.append, w.title, w.summary);
       String title = current.title();

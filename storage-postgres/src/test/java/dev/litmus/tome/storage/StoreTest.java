@@ -119,4 +119,98 @@ class StoreTest {
       }
     }
   }
+
+  @Test
+  void outline() throws Exception {
+    String schema = "t" + randomUUID().toString().replace("-", "");
+    var actor = randomUUID();
+    try (var db =
+        new Store(
+            new Store.Config(System.getenv("TOME_TEST_DB"), "postgres", "", schema, 2, 4),
+            randomUUID())) {
+      var d = Book.draft();
+      var part = d.parts().get(0);
+      var ch = part.chapters().get(0);
+      var leaf = ch.sections().get(0);
+      var base =
+          db.save(
+                  new Change(
+                      randomUUID(),
+                      actor,
+                      "A",
+                      null,
+                      0,
+                      d,
+                      new Write(leaf.id(), "text", false, null, null)))
+              .book();
+      java.util.function.Consumer<Outline> edit =
+          op -> {
+            var b = db.read(base.id(), 0);
+            var result =
+                db.save(new Change(randomUUID(), actor, "A", b.id(), b.version(), null, op));
+            assertEquals(b.version() + 1, result.version());
+            assertEquals(result.book(), db.read(b.id(), result.version()));
+          };
+      edit.accept(new Outline("CREATE_NODE", null, part.id(), 0, "B", ""));
+      var other = db.read(base.id(), 2).parts().get(0).chapters().get(0);
+      for (int i = 0; i < 2; i++)
+        edit.accept(new Outline("CREATE_NODE", null, other.id(), 0, "S", ""));
+      edit.accept(new Outline("UPDATE_NODE", leaf.id(), null, 0, "Heading", "Summary"));
+      edit.accept(new Outline("REORDER_SIBLINGS", ch.id(), part.id(), 0, null, null));
+      edit.accept(new Outline("MOVE_NODE", leaf.id(), other.id(), 1, null, null));
+      var b = db.read(base.id(), 7);
+      try (var conn = DriverManager.getConnection(System.getenv("TOME_TEST_DB"), "postgres", "");
+          var st = conn.createStatement();
+          var row =
+              st.executeQuery(
+                  "select part_count,chapter_count,section_count,total_chars,version from "
+                      + schema
+                      + ".books")) {
+        assertTrue(row.next());
+        assertArrayEquals(
+            new int[] {1, 2, 3, 42, 7},
+            new int[] {row.getInt(1), row.getInt(2), row.getInt(3), row.getInt(4), row.getInt(5)});
+      }
+      var foreign =
+          db.save(
+                  new Change(
+                      randomUUID(), actor, "A", null, 0, Book.draft(), new Rename("foreign")))
+              .book();
+      assertEquals(ch.id(), b.parts().get(0).chapters().get(0).id());
+      assertEquals(
+          new Book.Section(leaf.id(), "Heading", "Summary", "text"),
+          b.parts().get(0).chapters().get(1).sections().get(1));
+      assertThrows(
+          Book.Failure.class,
+          () ->
+              edit.accept(
+                  new Outline(
+                      "MOVE_NODE",
+                      leaf.id(),
+                      foreign.parts().get(0).chapters().get(0).id(),
+                      0,
+                      null,
+                      null)));
+      assertEquals(
+          "BOOK_NODE_NOT_EMPTY",
+          assertThrows(
+                  Book.Failure.class,
+                  () -> edit.accept(new Outline("DELETE_NODE", other.id(), null, 0, null, null)))
+              .getMessage());
+      assertEquals(foreign, db.read(foreign.id(), 1));
+      assertEquals(
+          "BOOK_NODE_NOT_EMPTY",
+          assertThrows(
+                  Book.Failure.class,
+                  () -> edit.accept(new Outline("DELETE_NODE", part.id(), null, 0, null, null)))
+              .getMessage());
+      assertEquals(b, db.read(b.id(), 7));
+      edit.accept(new Outline("DELETE_NODE", ch.id(), null, 0, null, null));
+      for (var section : b.parts().get(0).chapters().get(1).sections())
+        edit.accept(new Outline("DELETE_NODE", section.id(), null, 0, null, null));
+      edit.accept(new Outline("DELETE_NODE", other.id(), null, 0, null, null));
+      edit.accept(new Outline("DELETE_NODE", part.id(), null, 0, null, null));
+      assertTrue(db.read(b.id(), 13).parts().isEmpty());
+    }
+  }
 }

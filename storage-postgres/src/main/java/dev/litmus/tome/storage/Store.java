@@ -284,6 +284,21 @@ part_count=?,chapter_count=?,section_count=?,total_chars=?,version=?,updated_at=
         b.count(),
         b.version(),
         b.id());
+    var timestamps = new HashMap<UUID, Timestamp>();
+    // Rebuild only this locked tree to avoid transient sibling sequence collisions.
+    if (!create && change.action() instanceof Outline) {
+      try (var q =
+          db.prepareStatement("select section_id,updated_at from book_sections where book_id=?")) {
+        bind(q, b.id());
+        try (var rows = q.executeQuery()) {
+          while (rows.next()) timestamps.put((UUID) rows.getObject(1), rows.getTimestamp(2));
+        }
+      }
+      var edit = (Outline) change.action();
+      if (edit.op().equals("UPDATE_NODE")) timestamps.remove(edit.node());
+      update(db, "delete from book_parts where book_id=?", b.id());
+      create = true;
+    }
     if (!create) {
       if (change.action() instanceof Write w) {
         var s = b.section(w.section());
@@ -301,7 +316,9 @@ part_count=?,chapter_count=?,section_count=?,total_chars=?,version=?,updated_at=
     }
     try (var parts = db.prepareStatement("insert into book_parts values(?,?,?,?)");
         var ch = db.prepareStatement("insert into book_chapters values(?,?,?,?,?,?)");
-        var sec = db.prepareStatement("insert into book_sections values(?,?,?,?,?,?,?,default)")) {
+        var sec =
+            db.prepareStatement(
+                "insert into book_sections values(?,?,?,?,?,?,?,coalesce(?,now()))")) {
       int i = 0;
       for (var p : b.parts()) {
         bind(parts, p.id(), b.id(), i++, p.title());
@@ -312,7 +329,16 @@ part_count=?,chapter_count=?,section_count=?,total_chars=?,version=?,updated_at=
           ch.addBatch();
           int k = 0;
           for (var s : c.sections()) {
-            bind(sec, s.id(), b.id(), c.id(), k++, s.title(), s.summary(), s.text());
+            bind(
+                sec,
+                s.id(),
+                b.id(),
+                c.id(),
+                k++,
+                s.title(),
+                s.summary(),
+                s.text(),
+                timestamps.get(s.id()));
             sec.addBatch();
           }
         }
