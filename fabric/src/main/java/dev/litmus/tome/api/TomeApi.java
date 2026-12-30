@@ -131,6 +131,9 @@ public interface TomeApi {
       String summary,
       Consumer<Reply<Outcome>> done);
 
+  void importLegacyBook(
+      ServerPlayer player, int slot, UUID operation, Consumer<Reply<Outcome>> done);
+
   void copyBook(
       ServerPlayer p,
       UUID session,

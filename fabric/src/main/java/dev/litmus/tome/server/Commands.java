@@ -296,6 +296,36 @@ public final class Commands implements TomeApi {
         done);
   }
 
+  public void importLegacyBook(
+      ServerPlayer p, int slot, UUID operation, Consumer<Reply<Outcome>> done) {
+    guarded(
+        done,
+        () -> {
+          if (!current(p) || !p.isAlive() || p.isSpectator()) throw new Failure("BOOK_ACCESS_LOST");
+          if (operation == null || slot < 0 || slot >= 36 && slot != 40)
+            throw new Failure("BOOK_SOURCE_CHANGED");
+          var source = Held.capture(p, slot);
+          if (!source.header().state().equals("legacy")) throw new Failure("BOOK_NOT_MANAGED");
+          var draft = dev.litmus.tome.adapter.Legacy.extract(source.stack());
+          var change =
+              new Change(
+                  operation,
+                  p.getUUID(),
+                  p.getGameProfile().getName(),
+                  null,
+                  0,
+                  draft,
+                  new Rename(draft.title()));
+          runtime.saves.importLegacy(
+              p,
+              source,
+              change,
+              (value, error) -> {
+                if (current(p)) done.accept(result(value, error));
+              });
+        });
+  }
+
   public void copyBook(
       ServerPlayer p,
       UUID token,

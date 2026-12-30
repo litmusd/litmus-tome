@@ -58,6 +58,22 @@ public final class Saves {
 
   public void save(
       ServerPlayer p, Held source, int targetSlot, Change change, BiConsumer<Result, String> done) {
+    submit(p, source, targetSlot, change, done, false);
+  }
+
+  public void importLegacy(
+      ServerPlayer p, Held source, Change change, BiConsumer<Result, String> done) {
+    submit(p, source, -1, change, done, true);
+  }
+
+  private void submit(
+      ServerPlayer p,
+      Held source,
+      int targetSlot,
+      Change change,
+      BiConsumer<Result, String> done,
+      boolean legacy) {
+    var original = legacy ? source.stack().copy() : null;
     if (!source.valid(p) || !Objects.equals(source.header().id(), change.source()))
       throw new Failure("BOOK_SOURCE_CHANGED");
     boolean copy = change.action() instanceof Copy;
@@ -71,7 +87,8 @@ public final class Saves {
         throw new Failure("BOOK_INVALID_BLANK");
       }
     }
-    if ((copy || change.source() == null) && !target.header().state().equals("blank"))
+    if ((copy || change.source() == null)
+        && !target.header().state().equals(legacy ? "legacy" : "blank"))
       throw new Failure("BOOK_INVALID_BLANK");
     if (pending.putIfAbsent(p, change) != null) throw new Failure("BOOK_BUSY");
     var destination = target;
@@ -97,7 +114,13 @@ public final class Saves {
                   || change.source() == null
                   || change.action() instanceof Sign
                   || change.action() instanceof Rename;
-          if (!p.isAlive() || p.level != level || !source.valid(p) || !destination.valid(p)) {
+          if (!p.isAlive()
+              || p.level != level
+              || !source.valid(p)
+              || !destination.valid(p)
+              || legacy
+                  && (p.isSpectator()
+                      || !net.minecraft.world.item.ItemStack.matches(original, source.stack()))) {
             done.accept(result, replace ? "PARTIAL_EFFECT" : "BOOK_ACCESS_LOST");
             return;
           }
