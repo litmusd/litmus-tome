@@ -1,6 +1,9 @@
 // Opt-in dev server only. Run from root with -I fabric/probe.gradle :fabric:runServer
 gradle.projectsEvaluated {
     def fabric = gradle.rootProject.project(':fabric')
+    if (fabric.hasProperty('notebookProbe') && fabric.property('notebookProbe') != 'disposable') {
+        throw new GradleException('Use -PnotebookProbe=disposable only with a disposable world and schema')
+    }
     def entry = fabric.hasProperty('notebookProbe') ? 'NotebookProbe' : 'Probe'
     fabric.sourceSets.main.java.srcDir('src/probe/java')
     fabric.tasks.processResources {

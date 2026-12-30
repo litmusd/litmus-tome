@@ -92,7 +92,23 @@ class NotebookTest {
             2,
             4);
     try (var db = new Store(cfg, randomUUID())) {
-      db.save(new Change(randomUUID(), owner, "A", null, 0, Book.draft(), new Rename("Item")));
+      var itemSections = new ArrayList<Book.Section>();
+      for (int i = 0; i < 10; i++)
+        itemSections.add(new Book.Section(randomUUID(), "S", "", "a".repeat(i == 9 ? 4987 : 5000)));
+      var item =
+          new Book(
+              null,
+              0,
+              "I",
+              null,
+              List.of(
+                  new Book.Part(
+                      randomUUID(),
+                      "P",
+                      List.of(new Book.Chapter(randomUUID(), "C", "", itemSections)))));
+      var stored =
+          db.save(new Change(randomUUID(), owner, "A", null, 0, item, new Rename("I"))).book();
+      assertEquals(50000, stored.count());
       var book = db.notebook(owner);
       var part = book.parts().get(0);
       book = change(db, book, new Outline("CREATE_NODE", null, part.id(), 1, "C", ""));
@@ -120,6 +136,7 @@ class NotebookTest {
           "BOOK_CAPACITY_EXCEEDED",
           assertThrows(Book.Failure.class, () -> change(db, full, overflow)).getMessage());
       assertEquals(full, db.notebook(owner));
+      assertEquals(stored, db.read(stored.id(), 1));
     }
   }
 

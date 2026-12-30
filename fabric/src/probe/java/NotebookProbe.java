@@ -32,12 +32,21 @@ public class NotebookProbe implements ModInitializer {
                 });
             return;
           }
-          for (int i = 0; i < 36; i++) a.getInventory().setItem(i, new ItemStack(Items.STONE));
+          require(
+              a.getClass().getSimpleName().equals("EntityPlayerMPFake")
+                  && b.getClass().getSimpleName().equals("EntityPlayerMPFake"));
           api.openBook(
               a,
               new Notebook(),
               reply -> {
                 var n = reply.value();
+                require(
+                    n.version() == 1
+                        && n.totalChars() == 30
+                        && n.parts().items().size() == 1
+                        && n.parts().items().get(0).title().equals("Body"));
+                for (int i = 0; i < 36; i++)
+                  a.getInventory().setItem(i, new ItemStack(Items.STONE));
                 var token = n.session();
                 long v = n.version();
                 api.listDirectoryPage(
@@ -79,31 +88,37 @@ public class NotebookProbe implements ModInitializer {
                           saved -> {
                             require(saved.value().version() == v + 1);
                             api.notebookReceipt(
-                                b, operation, r -> require("BOOK_ACCESS_LOST".equals(r.error())));
-                            api.notebookReceipt(
-                                a, null, r -> require("BOOK_SOURCE_CHANGED".equals(r.error())));
-                            api.readSection(
                                 b,
-                                token,
-                                v + 1,
-                                UUID.randomUUID(),
-                                0,
-                                10,
-                                r ->
-                                    require(
-                                        "BOOK_SESSION_EXPIRED".equals(r.error())
-                                            && r.value() == null));
-                            api.closeBook(a, token);
-                            api.openBook(
-                                a,
-                                new Notebook(),
-                                again -> {
-                                  require(
-                                      again.value().header().title().equals("private")
-                                          && again.value().version() == v + 1);
-                                  for (int i = 0; i < 36; i++)
-                                    require(a.getInventory().getItem(i).is(Items.STONE));
-                                  System.out.println("NOTEBOOK PASS");
+                                operation,
+                                denied -> {
+                                  require("BOOK_ACCESS_LOST".equals(denied.error()));
+                                  api.notebookReceipt(
+                                      a,
+                                      null,
+                                      r -> require("BOOK_SOURCE_CHANGED".equals(r.error())));
+                                  api.readSection(
+                                      b,
+                                      token,
+                                      v + 1,
+                                      UUID.randomUUID(),
+                                      0,
+                                      10,
+                                      r ->
+                                          require(
+                                              "BOOK_SESSION_EXPIRED".equals(r.error())
+                                                  && r.value() == null));
+                                  api.closeBook(a, token);
+                                  api.openBook(
+                                      a,
+                                      new Notebook(),
+                                      again -> {
+                                        require(
+                                            again.value().header().title().equals("private")
+                                                && again.value().version() == v + 1);
+                                        for (int i = 0; i < 36; i++)
+                                          require(a.getInventory().getItem(i).is(Items.STONE));
+                                        new NotebookLimitProbe(a, b, again.value());
+                                      });
                                 });
                           });
                     });

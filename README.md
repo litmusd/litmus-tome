@@ -1,6 +1,6 @@
 # Litmus Tome
 
-Litmus Tome is a standalone Fabric mod for Minecraft 1.19.4. Phases 0–3 provide PostgreSQL item books, an outline editor, legacy import and a server-side command API. Personal notebooks are planned for Phase 4.
+Litmus Tome is a standalone Fabric mod for Minecraft 1.19.4. Phases 0–4 provide PostgreSQL item books, private notebooks, an outline editor, legacy import and a server-side command API.
 
 ## Build and run
 
@@ -22,17 +22,25 @@ Set `LITMUS_TOME_DB_PASSWORD` in the server environment. It overrides the option
 
 ## Using the editor
 
-Install the same jar on both ends (protocol 4). Right-click a book and quill, select a section, type and press Ctrl+S. Close and reopen to verify the text. Use the left tree and bottom controls to organize headings. Unsaved changes prompt you to save, discard or cancel. After a version conflict, use Copy text before closing to recover the draft.
+Install the same jar on both ends (protocol 5). Right-click a book and quill, select a section, type and press Ctrl+S. Close and reopen to verify the text. Use the left tree and bottom controls to organize headings. Unsaved changes prompt you to save, discard or cancel. After a version conflict, use Copy text before closing to recover the draft.
 
 Sign locks the book permanently. Copy uses a single blank book and quill in the offhand first, then inventory order. Preserve keeps the signature. Copy as draft creates an editable book. Managed lecterns offer a read-only view and Take Book.
 
 To import one old written book, sneak and right-click in air. Ordinary use keeps vanilla reading. For an old writable book with pages, right-click. Confirm to replace it with editable plain text. Each page starts a section under one chapter, with up to 50 sections including continuations. Check [Phase 3 verification](docs/phase3.md) for limits and delivery failures.
+
+## Personal notebooks
+
+Press **N** while playing or rebind **Open personal notebook** under Controls → Inventory. Ctrl+S saves the current section. One notebook belongs to each character UUID per world. It occupies no slot, survives death and has a separate 500,000-code-point limit including headings. Signing and copying are item-only actions.
+
+Notebooks are enabled by default. Add `"notebooks": false` to the server JSON and restart for item books only. Back up the world and database together before upgrading. Startup upgrades schema 1 to 2, including when notebooks are disabled. Older builds require schema 1. Keep online authentication enabled on public servers because ownership depends on the server-authenticated UUID.
 
 ## Server commands
 
 Use `dev.litmus.tome.api.TomeApi.get(server)` on the server thread. Check `capabilities()` for `tome.item_book.v1`. The runtime checks database health asynchronously every 100 ticks. Header observation reads only local NBT.
 
 Open a personal slot, current menu slot or lectern. Keep the returned session and version. Directory pages and section offsets start at zero. Pass a null parent for parts. Follow the returned version after each mutation and reuse the original operation UUID to reconcile uncertain outcomes. Copies use the open personal source and a distinct blank slot. Choose PRESERVE or AS_DRAFT. For copies keep the source session version. Call `importLegacyBook` with a personal slot and operation UUID for explicit import. Close sessions and unregister access-loss listeners when finished.
+
+Check `tome.notebook.v1` separately. Call `api.openBook(player, new TomeApi.Notebook(), callback)` to obtain the player's session and version. The same directory, section, outline and rename operations apply. Use `notebookReceipt` for notebook write reconciliation. See [Phase 4 verification](docs/phase4.md).
 
 See [verification evidence and gaps](docs/verification.md) for the optional PostgreSQL and Carpet tests.
 
