@@ -1,66 +1,59 @@
-# 物品书与提交协议
+# Item books and commit semantics
 
-## 4. 物品书数据模型、提交边界与失败收尾
+## 4. Book model, commit boundary and recovery
 
-### 4.1 通用三级纯文本树与分页边界
+### 4.1 Plain text and pagination
 
-* 物品书在数据库内采用固定深度的三级纯文本树（`Part → Chapter → Section → Plain Text`）：
-  * `Part`**（部/卷）**：顶层逻辑分区；
-  * `Chapter`**（章）**：一级目录 **Index**（带标题与简短摘要）；
-  * `Section`**（节）**：二级目录 **Index**（带标题与简短摘要），叶子节点承载 **Plain Text（纯文本正文）**。
-* **存储与分页分离**：数据库坚持按 `Section → Plain Text` 整段存储，**不把“页”做成数据库第四层**；分页仅用于网络传输与阅读展示，书内目录由 `Part / Chapter / Section` 实时投影生成。
-* **节点身份稳定**：`part_id / chapter_id / section_id` 一经创建即稳定，修改内容、标题/摘要、同级重排或跨章移动均**不改变节点 ID**，`seq` 仅表示排序；仅 `copy_book` 生成副本时全量重新分配子 ID。
+Store a fixed-depth tree. A Part is a top-level division. Chapters form the first index level and Sections the second. Both have titles and short summaries. Each Section stores its entire plain text as one leaf.
 
-### 4.2 极简载体引用、四态分类与空白书首创流
+Generate the outline from the tree. Pages exist only for transport and display. Editing text or metadata, reordering siblings and moving between chapters preserve `part_id`, `chapter_id` and `section_id`. Use `seq` only for ordering. copy_book assigns all new node IDs.
 
-每本受管实体书通过 `BookCarrierAdapter` 仅保存极简引用（示例中 `book_id` 为 UUID）：
+### 4.2 Carrier references and first save
+
+BookCarrierAdapter stores a minimal reference on a managed item.
 
 ```json
 {
   "litmus_tome": {
     "format": 1,
     "book_id": "550e8400-e29b-41d4-a716-446655440000",
-    "title": "北方矿区见闻录",
+    "title": "Notes from the Northern Mines",
     "author": "Alice",
     "state": "editable"
   }
 }
 ```
 
-* **不拦截** `ItemStack.copy()`：仅在首次保存、显式抄写、旧书导入等领域行为时分配新 `book_id`，避免破坏 MC 内部容器同步与预览比较。
+Leave `ItemStack.copy()` untouched. Allocate new IDs only for domain operations such as first save, explicit copying and legacy import.
 
-| 载体类型 | 含义与处理规则 |
-|:-----|:--------|
-| `BLANK` | 无正文、无受管标记的空白书与笔（原版 `Items.WRITABLE_BOOK` 本身最大堆叠为 1）。保留原版合成；打开时仅建服务端轻量 `DraftSession`（绑定物理槽位、无 `book_id`、**不写库**），预置默认初始骨架 `未命名 → 正文 → 第一章 → 第一节` 方便直接开写；**首次有效保存时原子分配 UUID** `book_id`**、落库初始树、写入 NBT 标记并升级为正式** `BookSession`。 |
-| `MANAGED` | 携带合法受管 `book_id` 的书（可编辑书与定稿成书）。首版**全部单本不可合堆**；创造模式产生的多数量相同堆栈拒绝编辑与复制。 |
-| `LEGACY` | 旧存档或外部生成的原版带正文书。支持原版只读浏览或通过 `import_legacy_book` 显式导入为纯文本（过滤 JSON 点击命令、选择器与计分板），禁止继续走原版编辑写回。 |
-| `BROKEN` | 有受管标记但引用损坏或无法解析。拒绝编辑与复制并明确提示；**数据库查询异常绝不自动降级为** `BLANK`。 |
+| Class | Detection and handling |
+|---|---|
+| BLANK | A vanilla WRITABLE_BOOK with no text or managed marker. Preserve crafting and stack size one. Opening creates only a slot-bound DraftSession with no ID or database write. Start with Untitled → Body → Chapter 1 → Section 1. On the first valid save, allocate a UUID and persist the initial tree atomically. Then write the NBT marker and upgrade to BookSession |
+| MANAGED | A valid book_id identifies an editable or signed book. Managed books never stack. Reject edits and copies of creative stacks with multiple items |
+| LEGACY | A vanilla book with text from an old save or external source. Allow vanilla read-only viewing or explicit import_legacy_book as plain text. Filter JSON click commands, selectors and scoreboards. Block vanilla edits |
+| BROKEN | The managed reference is corrupt or unreadable. Explain the problem and reject editing and copying. Database errors must never cause reclassification as BLANK |
 
-* 受管成书附带 1 页极短合法占位提示兼容原版讲台校验；铁砧改名仅视为外部显示别名，正式书名与签名作者以数据库记录为准。
+Give signed managed books one short valid placeholder page for vanilla lectern checks. Anvil names are display aliases. The database owns the official title and signing author.
 
-### 4.3 异步原地写入、动作取消边界、幂等与失败收尾
+### 4.3 Asynchronous writes and cancellation
 
-* **跨层动作生命周期与取消边界（对齐 Controller 唯一终态契约）**：
-  * `PENDING → RUNNING → COMMITTING → SUCCEEDED / FAILED / PARTIAL_EFFECT / OUTCOME_UNKNOWN`。
-  * `RUNNING`**（在** `litmus-engine` **内完成）**：Bot 读写/抄书按字数消耗服务端单调 Tick，期间持续监听物理失权与安全中断，随时可正常取消，**尚未向** `litmus-tome` **发起写库**。
-  * `COMMITTING`**（进入** `litmus-tome` **后）**：MC 主线程最终物理校验通过、提交异步 PG 事务后，取消请求不可保证撤销已在途的数据库事务；结果明确后统一结算一次权威终态，迟到回调不得覆盖新动作或操作新物品。**急停须先完成控制输出冻结，绝不等待 PG 写入结束**；若 `COMMITTING` 出现 DB 卡顿，冻结冲突写入并保留安全与急停控制，同时查询原操作结果，严禁擅自宣布取消并换新 ID 重试。
-* **服务端槽位变更代际（防 ABA）与全路径保护**：
-  * 所有涉及槽位替换的操作绑定 `player_instance`、`inventory_identity`、`slot_index`、`slot_generation`、`expected_item`、`expected_book_id` 与 `operation_id`。任何中途移出、替换、死亡或背包重建均使原代际失效，不能仅凭目标槽最终物品外观相同重新认领。
-  * 提交阶段的短暂保存保护由服务端拦截受影响槽位的全部直接与间接操作（`QUICK_MOVE`、`SWAP`、`THROW`、`QUICK_CRAFT`、`PICKUP_ALL`、主副手/快捷栏交换与丢弃等）。
-* **操作幂等与** `OUTCOME_UNKNOWN`：
-  * 所有修改请求携带唯一 `operation_id`（首次保存与抄写由 `books.creation_operation_id UNIQUE` 保障幂等，已有书修改辅以轻量操作回执记录）；同一 `operation_id` 重试不得再次产生副作用，响应丢失进入 `OUTCOME_UNKNOWN` 并查询原结果。
-* **DB 已提交但 MC 物品回写失败的收尾规则**：
+Actions proceed from PENDING through RUNNING and COMMITTING to one outcome among SUCCEEDED, FAILED, PARTIAL_EFFECT and OUTCOME_UNKNOWN.
 
-| 操作  | PG 已成功提交，但回主线程物品交付失败 |
-|:----|:---------------------|
-| 普通正文/目录修改 | 保留已提交内容，如实报告实际结果（ItemStack 无需改动） |
-| 首次保存 | 不补发、不消耗其他物品，允许产生未交付孤儿记录 |
-| 显式抄写 | 不补发、不替换其他空白书，允许产生未交付副本记录 |
-| 改书名 | 后续合法访问时由主线程复核身份后自愈修复展示元数据 |
-| 定稿  | 始终按数据库只读状态裁决，后续合法访问时由主线程复核身份后自愈修复物品类型（`written_book`）与元数据 |
+- During RUNNING, Engine charges monotonic server ticks by character count and watches access and safety interrupts. Cancellation is safe because no write has reached Tome.
+- During COMMITTING, once the main thread validates physical access and submits the asynchronous transaction, cancellation cannot guarantee rollback. Freeze controls immediately on emergency stop. If storage stalls, suspend conflicting writes, keep safety controls available and query the original outcome. Never assume cancellation or retry under a fresh ID. Settle once. Late callbacks cannot overwrite newer actions or touch replacement items.
 
-## 验收补充
+Bind slot replacements to `player_instance`, `inventory_identity`, `slot_index`, `slot_generation`, `expected_item`, `expected_book_id` and `operation_id`. Removal, replacement, death or inventory reconstruction invalidates the generation (ABA protection) even if an identical item returns. During commit block direct and indirect changes including QUICK_MOVE, SWAP, THROW, QUICK_CRAFT, PICKUP_ALL, hand and hotbar swaps and drops.
 
-打开空白书再关闭，数据库行数与物品均不变。首次保存提交后把原槽换成另一支相同的书与笔再换回，回调不得覆盖该槽。用原 operation_id 重试，数据库至多存在一本新书，且不得再次交付。
+Every mutation carries a unique operation_id. Use books.creation_operation_id UNIQUE for first saves and copies and lightweight receipts for existing books. Repeating an ID must never repeat effects. On response loss report OUTCOME_UNKNOWN and look up the original result.
 
-首次保存的数据库事务与主线程交付分两步完成。事务原子性只覆盖数据库，跨系统失败按 4.3 收尾。
+| Operation after database commit | Recovery if main-thread delivery fails |
+|---|---|
+| Text or outline edit | Keep committed content and report the actual outcome. No item update is needed |
+| First save | Allow an orphan record. Never issue a replacement or consume another item |
+| Explicit copy | Allow an undelivered copy. Never issue another or replace another blank |
+| Rename | On the next authorized access the main thread rechecks identity and repairs display metadata |
+| Sign | Enforce database read-only state immediately. On the next authorized access recheck identity and repair the written_book type and metadata |
+
+## Acceptance checks
+
+Opening and closing a blank leaves item and row counts unchanged. After first-save commit, replace the slot with an identical blank and restore the original. The callback must leave the slot untouched. Retrying with the same operation_id creates at most one book and never repeats delivery. Database atomicity covers only the transaction. Main-thread delivery follows separately.
