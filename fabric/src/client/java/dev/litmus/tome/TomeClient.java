@@ -8,6 +8,23 @@ import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 
 public class TomeClient implements ClientModInitializer {
   public void onInitializeClient() {
+    net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback.EVENT.register(
+        (stack, context, lines) -> {
+          var h = dev.litmus.tome.adapter.BookCarrierAdapter.read(stack);
+          if (h == null) return;
+          if (!h.title().isEmpty())
+            lines.add(net.minecraft.network.chat.Component.literal(h.title()));
+          if (!h.author().isEmpty() && !stack.is(net.minecraft.world.item.Items.WRITTEN_BOOK))
+            lines.add(net.minecraft.network.chat.Component.literal(h.author()));
+          lines.add(
+              net.minecraft.network.chat.Component.literal(
+                  switch (h.state()) {
+                    case "signed" -> "[Signed]";
+                    case "legacy" -> "[Legacy book – import available]";
+                    case "broken" -> "[Invalid book data]";
+                    default -> "[Draft]";
+                  }));
+        });
     ClientLoginNetworking.registerGlobalReceiver(
         Tome.LOGIN,
         (client, handler, data, sender) -> {
