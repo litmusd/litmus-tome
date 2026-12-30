@@ -1,36 +1,36 @@
-# Phase 1 · 首次保存、事务与交付
+# Phase 1 — First save, transactions and delivery
 
-依据 [物品书](../item-books.md) 和 [存储](../storage.md)。core 校验树和文本，storage-postgres 执行事务，fabric 在主线程复核物理来源与交付物品。使用真实 PostgreSQL、两个独立连接和可暂停的异步回调。
+Follow [item books](../item-books.md) and [storage](../storage.md). Core validates trees and text, storage-postgres runs transactions and Fabric checks physical sources and delivers items on the main thread. Use real PostgreSQL, two independent connections and callbacks that can be paused.
 
-## 写入顺序
+## Write sequence
 
-1. 用空白书打开 DraftSession。默认树为「未命名 → 正文 → 第一章 → 第一节」。关闭未保存的草稿不产生数据库行。
-2. 主线程验证直接持有、来源和槽位代际。涉及替换时保护相关槽位。提交不可变请求，包含 operation_id，已有书还需预期版本。队列已满时返回 BOOK_BUSY，释放本次保护。
-3. 首次有效保存一次写入书与初始树。已有书修改锁定主行，同一操作重试应能取得原结果，即使当前版本已推进。新操作检查版本和可编辑状态，校验修改后的整树，原子写入内容、计数、版本和回执。
-4. 结果返回原服务端主线程。核对玩家实例、背包身份、槽位、代际、物品、书 ID 与操作身份。首次交付成功才把原槽升级为受管书并切换到 BookSession。迟到回调不得解除新操作的保护。
+1. Open a blank in DraftSession with Untitled → Body → Chapter 1 → Section 1. Closing without saving creates no rows.
+2. On the main thread check direct possession, source and slot generation. Protect affected slots during replacements. Submit an immutable request with operation_id and, for existing books, the expected version. On queue saturation return BOOK_BUSY and release this request's protection.
+3. The first valid save inserts the book and initial tree together. For existing books lock the parent row. Repeated operations must retrieve their original result even after the version advances. For new operations check version and editability, validate the resulting tree and atomically update content, counts, version and receipt.
+4. Return to the original server's main thread. Match the player instance, inventory identity, slot, generation, item, book ID and operation. Upgrade the original slot and switch to BookSession only on successful first delivery. Stale callbacks must never release a newer operation's protection.
 
-## 验收用例
+## Acceptance cases
 
-| 编号 | 输入或故障注入 | 必须验证 |
+| ID | Input or injected fault | Expected result |
 |---|---|---|
-| P1-01 | 空 Schema 初始化后重启，再用另一存档连接同一 Schema | 迁移可重复启动，核对 tome_meta 与 world_uuid。错配时拒绝书籍服务，不覆盖绑定 |
-| P1-02 | 打开空白书，首次保存「甲」，再 APPEND「乙」、REPLACE「丙」并 rename_book | 首次仅创建一棵树。正文依次为甲、甲乙、丙。书与节点 UUID 稳定，每次后续成功修改只推进一个版本 |
-| P1-03 | 两连接从同一版本写入。另一次在写回执前抛异常 | 并发最多一次成功，另一方版本冲突。异常事务的内容、版本、回执全部回滚 |
-| P1-04 | 丢弃首次保存、追加、抄写的成功响应，各用原操作 ID 重试 | 每类只发生一次副作用。未知期间按 OUTCOME_UNKNOWN 反查，不生成新 ID 重放 |
-| P1-05 | 保护期尝试快捷移动、交换、丢弃、拖动、双击收集，再模拟死亡或重建背包使同槽重新出现相同空白书 | 直接和间接移动均被保护。强制失效后不得覆盖新物品、补发或重复扣除 |
-| P1-06 | 满背包中用不同槽抄写。分别测试可编辑和已签名原书及两种模式 | 仅替换单本空白目标。所有副本节点换 ID。PRESERVE 保持状态与有效署名，AS_DRAFT 清除有效签名并记录来源。修改可编辑的一方不影响另一方 |
-| P1-07 | 同槽抄写、目标含正文或数量不为 1、受管标记损坏、数据库断开 | 拒绝不合法来源或目标，不消耗物品。存储不可用时仍拦截原版写入与克隆 |
-| P1-08 | 并发修改期间读取，跨书挂接节点，运行存储规格中的容量边界测试 | 读取同一快照或报告冲突。外键和容量失败不留下部分修改，空节点仍计入数量 |
-| P1-09 | 暂停写入并排空事务，配套备份世界与数据库，再恢复到同一恢复点 | 书 ID、版本、内容与世界绑定一致。长期未访问记录不会因时间被清除 |
+| P1-01 | Initialize an empty schema, restart and connect another world to it | Migrations tolerate restart. Check tome_meta and world_uuid. Deny service on mismatch without overwriting the binding |
+| P1-02 | Open a blank, save A, APPEND B, REPLACE with C and call rename_book | Create one tree. Text progresses through A, AB and C. Book and node UUIDs stay stable. Each successful later mutation advances one version |
+| P1-03 | Write concurrently from the same version. Separately throw before recording a receipt | At most one concurrent writer succeeds. The other sees a version conflict. The fault rolls back text, version and receipt |
+| P1-04 | Drop successful first-save, append and copy responses. Retry each with its original operation ID | Each effect occurs once. Reconcile OUTCOME_UNKNOWN without replaying under a new ID |
+| P1-05 | Attempt quick moves, swaps, drops, dragging and double-click collection during protection. Simulate death or inventory reconstruction with an identical blank in the same slot | Block direct and indirect movement. After invalidation never overwrite, reissue or consume twice |
+| P1-06 | Copy editable and signed books between distinct slots in a full inventory using both modes | Replace only the single blank. Assign fresh IDs to all copied nodes. PRESERVE retains state and valid signature. AS_DRAFT clears the effective signature and records provenance. Editing either editable book leaves its counterpart unchanged |
+| P1-07 | Try the same slot, a nonempty target, count other than 1, a damaged marker and a database outage | Reject invalid inputs without consuming items. Continue blocking vanilla writes and clones during outages |
+| P1-08 | Read during a concurrent edit, attach nodes across books and run storage boundary cases | Return a single snapshot or a conflict. Foreign key and capacity failures leave no partial edits. Count empty nodes |
+| P1-09 | Pause writes, drain transactions, back up world and database together and restore the same recovery point | Verify IDs, versions, content and world binding. Keep records regardless of inactivity |
 
-## 提交后故障矩阵
+## Post-commit failure matrix
 
-P1-10 在数据库提交后、主线程交付前使回调失效，分别验证五条路径。
+P1-10 invalidates the callback after database commit but before main-thread delivery. Exercise all five paths.
 
-| 操作 | 预期结果 |
+| Operation | Expected result |
 |---|---|
-| 正文或目录 | 保留提交结果，无需替换物品 |
-| 首次保存 | 允许孤儿行，禁止补发 |
-| 抄写 | 允许孤儿副本，不再寻找其他空白书 |
-| 改名 | 下次合法访问复核身份后刷新展示标题 |
-| 定稿 | 数据库立即只读，旧物品外观不能恢复编辑权。下次合法访问修复物品类型及投影 |
+| Text or outline | Preserve the commit without replacing the item |
+| First save | Allow an orphan row and never reissue |
+| Copy | Allow an orphan copy and never search for a different blank |
+| Rename | Recheck identity and refresh the display title on the next authorized access |
+| Sign | Enforce read-only state immediately despite stale appearance. Repair item type and projection on the next authorized access |

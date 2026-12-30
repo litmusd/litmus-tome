@@ -1,21 +1,21 @@
-# Phase 4 · 角色随身笔记
+# Phase 4 — Personal notebooks
 
-依据 [业务边界](../roadmap.md) 与 [存储模型](../storage.md)。复用三级树、分页和读写界面。角色身份来自服务端，载体为 personal_notebook，owner_id 绑定角色 UUID。物品槽位与书的展示投影不能替代所有权验证。
+Follow [application policy](../roadmap.md) and the [storage model](../storage.md). Reuse the three-level tree, paging and editor. The server supplies character identity. Set the carrier to personal_notebook and bind owner_id to the character UUID. Inventory slots and display projections cannot substitute for ownership checks.
 
-## 本仓验收
+## Local acceptance
 
-| 编号 | 操作 | 预期结果 |
+| ID | Action | Expected result |
 |---|---|---|
-| P4-01 | 仅启用物品书，再启用可用的笔记功能 | 两项能力独立声明。只有笔记可用时才公布 tome.notebook.v1 |
-| P4-02 | 满背包玩家通过快捷键写入笔记，再死亡、重生、重登 | 背包不新增物品，死亡无笔记掉落，同一角色在同一存档能读回原文 |
-| P4-03 | 玩家 B 尝试用 A 的笔记 ID 或会话读写，再由 A 检查原文 | B 得不到目录与正文，A 的版本和内容不变。物品书入口不能绕过所有权 |
-| P4-04 | 分别写到独立笔记容量 N 和 N+1 | 达上限可保存，超限拒绝并保留旧版本。物品书的已用容量不影响笔记 |
+| P4-01 | Enable only item books, then enable working notebooks | Advertise capabilities independently. Expose tome.notebook.v1 only while notebooks are available |
+| P4-02 | With full inventory, open the notebook by shortcut, write, die, respawn and reconnect | No inventory item appears and no notebook drops. The same character in the same world can read the original text |
+| P4-03 | Let B attempt reads and writes using A's notebook ID or session. Have A check the text | B receives neither outline nor text. A's version and content remain unchanged. Item book commands cannot bypass ownership |
+| P4-04 | Write to the independent notebook limit N and then N+1 | Accept the limit, reject overflow and preserve the old version. Item book usage does not reduce notebook capacity |
 
-## 上层联调
+## Integration acceptance
 
-- **P4-05** Bot 写入一段可辨识文字后，不发起读笔记动作。验证正文未自动进入脑内 RAG。显式读写均由 Engine 消耗游戏时间，不在 Tome 内计时。
-- **P4-06** 调换目录顺序后再尝试通过结构化路径外传专业知识及其明确派生摘要。上层仍阻止外传，个人经验按业务规则处理。记录或阅读内容不授予配方资格，也不改变动态技能槽。
+- **P4-05** Have a bot write a distinctive passage without issuing a notebook read. Verify no automatic ingestion into internal RAG memory. Explicit reads and writes consume game time through Engine. Tome has no timer.
+- **P4-06** Reorder the outline and attempt structured exports of professional knowledge and clearly derived summaries. Upper layers still block export and handle personal experience according to policy. Recording or reading grants no recipe qualifications and changes no dynamic skill slots.
 
-## 待定范围
+## Open decisions
 
-N 的数值与笔记入口的具体按键尚未指定。确定容量后用实值执行 P4-04。书内搜索、讲台红石页码映射和新版载体适配属于可选后续工作，不作为笔记验收条件。
+The value of N and the shortcut key remain unspecified. Run P4-04 with the actual capacity once selected. In-book search, lectern redstone page mapping and newer carrier formats are optional follow-up work outside notebook acceptance.

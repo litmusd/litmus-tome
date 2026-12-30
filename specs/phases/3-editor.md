@@ -1,18 +1,18 @@
-# Phase 3 · 目录、分页与真人编辑器
+# Phase 3 — Outline, pagination and editor
 
-依据 [命令集与 GUI](../fabric.md) 和 [存储预算](../storage.md)。在同一服务端分别通过客户端和 API 操作，比较持久化结果、版本、实际编码字节与客户端草稿。
+Follow the [command and GUI contracts](../fabric.md) and [storage budgets](../storage.md). Exercise the client and API against the same server. Compare persisted results, versions, actual encoded bytes and client drafts.
 
-## 目录与分页
+## Outline and pagination
 
-- **P3-01** 用 CREATE_NODE 建两章与三节。UPDATE_NODE 修改标题和摘要，REORDER_SIBLINGS 交换同级顺序，MOVE_NODE 把一节移到另一章。节点 ID 和正文不变，顺序唯一，父级与计数正确。跨书移动失败且两书不变。
-- **P3-02** 对非空章和部执行 DELETE_NODE，返回 BOOK_NODE_NOT_EMPTY。移空后删除成功。每次成功命令一个事务，失败不推进版本。
-- **P3-03** 同一目录创建 11 个短标题，按每页最多 10 条读取。在字节和码点预算允许时得到 10 条与 1 条。按 seq 拼接无遗漏或重复，最后一页 has_more 为假。部列表也必须有界。
-- **P3-04** 正文为 1,023 个「甲」加「😀乙」。从偏移 0 请求 1,024 码点，第一页以 😀 结束，返回 next_offset=1024、total_chars=1025、has_more=true。续读仅得「乙」，has_more=false。数据库中仍为一节。
-- **P3-05** 构造 50,000 码点整书。书名、部名、章名和十个节名各 1 码点，摘要为空，前九节各 5,000 码点，末节 4,987 码点。逐节保存和续读还原原文，检查实际编码含协议头未超包，物品不含正文。再追加一个码点返回 BOOK_CAPACITY_EXCEEDED。
+- **P3-01** Use CREATE_NODE to create two chapters and three sections. Change title and summary with UPDATE_NODE, swap siblings with REORDER_SIBLINGS and transfer a section to the other chapter with MOVE_NODE. Preserve IDs and text, unique ordering, correct parentage and counts. A cross-book move fails without changing either book.
+- **P3-02** DELETE_NODE on a nonempty Chapter or Part returns BOOK_NODE_NOT_EMPTY. Empty it and retry successfully. Each successful command uses one transaction. Failure leaves the version unchanged.
+- **P3-03** Create 11 short titles in one directory. Request up to 10 entries per page. When byte and code point budgets allow, expect 10 entries then 1. Concatenating in seq order yields no omissions or duplicates. The last page reports has_more=false. Bound the Part list too.
+- **P3-04** Use 1,023 copies of A followed by 😀B. Request 1,024 code points from offset 0. Page one ends in 😀 with next_offset=1024, total_chars=1025 and has_more=true. The continuation returns only B with has_more=false. Storage still contains one section.
+- **P3-05** Construct a 50,000-code-point book. Give the book, one Part, one Chapter and ten Sections one-code-point titles and empty summaries. Use 5,000 code points in each of the first nine sections and 4,987 in the last. Save and read incrementally, reconstruct the exact text and check encoded packet sizes including headers. Items carry no body text. Appending one code point returns BOOK_CAPACITY_EXCEEDED.
 
-## 客户端与导入
+## Client and import
 
-- **P3-06** 编辑单节后分别尝试切节、改目录、关闭和定稿。选择保存时等待成功再继续，放弃时丢弃本地改动，取消时停留原处。Ctrl+S 仅保存当前节。断库或并发冲突后保留输入，不能自动覆盖新版本。
-- **P3-07** 满背包、副手和背包各有一本空白书，顶栏抄写优先替换副手。移除副手空白书后选择背包首本。没有空白书时按钮置灰。选择后目标变化时服务端重新校验，不能误耗其他物品。
-- **P3-08** 讲台读者使用取书按钮，服务端复核后执行，其他读者失权。检查草稿、定稿及旧书 Tooltip，读取投影不查库。
-- **P3-09** 准备含多页富文本、点击命令与悬停事件的旧书。显式 import_legacy_book 后原槽为新建可编辑受管书，默认部章下按页与长度分节。验证可见文字顺序，事件不会执行或进入正文。超过整书容量时保留原书。
+- **P3-06** Edit one section before switching sections, changing the outline, closing or signing. Save waits for success, Discard drops local edits and Cancel stays in place. Ctrl+S saves only the current section. Preserve input on database disconnection or version conflict and never overwrite a newer version automatically.
+- **P3-07** Fill the inventory with one blank in the offhand and another in inventory. The toolbar copy action prefers the offhand. Without that blank, select the first inventory blank. Disable the action when none exists. If the target changes after selection, revalidate on the server without consuming a different item.
+- **P3-08** Use Take Book at a lectern. The server rechecks permission before removal and other readers lose access. Verify draft, signed and legacy tooltips without database queries.
+- **P3-09** Prepare a multipage legacy book with rich text, click commands and hover events. Explicit import_legacy_book replaces the original slot with a new editable managed book. Split by page and length under a default Part and Chapter. Preserve visible text order. Events must neither execute nor enter the text. Preserve the original if capacity is exceeded.

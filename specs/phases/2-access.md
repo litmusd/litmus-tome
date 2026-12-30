@@ -1,27 +1,27 @@
-# Phase 2 · 会话、物理访问与 Bot 接入
+# Phase 2 — Sessions, physical access and bots
 
-依据 [命令与访问矩阵](../fabric.md) 和 [提交边界](../item-books.md)。本仓测试使用 TomeApi 调用方替身。桥接、计时及控制输出由各自仓库实现，跨仓联调单独记录。
+Follow the [commands and access matrix](../fabric.md) and [commit boundary](../item-books.md). Use a TomeApi caller stub locally. The respective repositories own bridging, timing and control outputs. Record integration results separately.
 
-## 访问流程
+## Access sequence
 
-open_book 接收玩家实例与物理来源。服务端从来源解析引用，创建绑定当前服务端、玩家、来源、书 ID 和版本的内存会话。进入部、章、列目录及读取正文均重新校验来源。每 Tick 检查物理可达性，读取时在同一数据库快照核对版本。关闭会话后不再允许续读。
+open_book takes a player instance and physical source. The server resolves the reference and binds an in-memory session to the current server, player, source, book ID and version. Recheck the source on Part and Chapter entry, directory listing and text reads. Check physical access each tick and validate version within the database read snapshot. Closed sessions cannot resume reading.
 
-| 来源 | 浏览 | 编辑、定稿、抄写、导入 |
+| Source | Browse | Edit, sign, copy or import |
 |---|---|---|
-| 自身背包含非手持槽 | 允许 | 按书状态及命令条件校验 |
-| 已打开容器含末影箱 | 仅当前 ScreenHandler 有效且 canUse 成立时 | 拒绝 |
-| 可用讲台 | 只读，取书另行校验 | 拒绝 |
-| 雕纹书架、已关闭容器、裸 book_id | 拒绝 | 拒绝 |
+| Personal inventory including unheld slots | Yes | Check book state and command conditions |
+| Open container including ender chest | Only while the current ScreenHandler remains valid and canUse succeeds | Deny |
+| Accessible lectern | Read only. Check removal separately | Deny |
+| Chiseled bookshelf, closed container or bare book_id | Deny | Deny |
 
-## 本仓验收
+## Local acceptance
 
-- **P2-01** 按矩阵逐格测试。玩家 B 提交 A 的会话，或用同一玩家的新实例复用旧会话，均不能得到目录或正文。
-- **P2-02** 分别关箱、替换同槽书、离开讲台、死亡、切维度。销毁失权会话并推送 BOOK_ACCESS_LOST。在途读取返回时不得交付正文。主动 close_book 后会话不可复用。
-- **P2-03** A 读第一页后 B 修改同一本书。A 续读返回 BOOK_VERSION_CONFLICT。自身成功写入时推进会话版本，旧分页游标失效。
-- **P2-04** 连续 20 次调用 readHeader，统计数据库调用增量为零。头部只有本地轻量投影，过期投影不授予写权限。只有实际可用时 capabilities 才声明 tome.item_book.v1。
-- **P2-05** 暂停数据库执行并填满队列。额外请求立即得到 BOOK_BUSY，不回退到主线程执行。停服后释放旧回调，复核无跨实例交付。
+- **P2-01** Exercise every matrix cell. Neither player B using A's session nor a new instance of A reusing an old session may retrieve an outline or text.
+- **P2-02** Close a chest, replace the book in its slot, leave a lectern, die and change dimensions in separate tests. Destroy invalid sessions and emit BOOK_ACCESS_LOST. Suppress pending text results. Explicit close_book prevents reuse.
+- **P2-03** Let B edit after A reads page one. A's continuation returns BOOK_VERSION_CONFLICT. A successful write through the current session advances its version and invalidates previous cursors.
+- **P2-04** Call readHeader 20 times. Database query count must remain unchanged. Return only a local lightweight projection. Stale headers cannot authorize writes. capabilities advertises tome.item_book.v1 only when usable.
+- **P2-05** Pause database execution and fill the queue. Return BOOK_BUSY immediately for further requests without falling back to main-thread execution. Release stale callbacks after shutdown and verify no delivery across instances.
 
-## 跨仓验收
+## Integration acceptance
 
-- **P2-06** 对比有无 Tome 时的 Server 观测。安装时验证 20 Hz 槽位头部及 inventory_hash 随投影变化，无正文查询。移除后桥接不声明该能力，Server 仍可独立运行。
-- **P2-07** Engine 按字符元数据与服务端单调 Tick 计时。在 RUNNING 触发失权或急停，验证未提交写入。进入 COMMITTING 后阻塞数据库再急停，控制输出先冻结，冲突写入暂停。释放事务后只结算一次，旧结果不覆盖新动作。
+- **P2-06** Compare Server observations with and without Tome. At 20 Hz, slot headers and inventory_hash track projection changes without text queries. Without Tome the bridge omits that capability and Server still runs independently.
+- **P2-07** Engine uses character counts and monotonic server ticks. Trigger access loss or emergency stop during RUNNING and verify no write submission. During COMMITTING block the database and trigger emergency stop. Freeze outputs first and pause conflicting writes. Release the transaction and settle only once. Old results cannot overwrite new actions.
