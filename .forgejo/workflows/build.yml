@@ -1,0 +1,27 @@
+name: Build Fabric mod
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: https://data.forgejo.org/actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test and package
+        run: ./gradlew --no-daemon clean build
+      - name: Upload installable JAR
+        uses: https://data.forgejo.org/actions/upload-artifact@v3
+        with:
+          name: litmus-tome-fabric
+          path: |
+            fabric/build/libs/litmus-tome-fabric-*.jar
+            !fabric/build/libs/*-sources.jar
+          if-no-files-found: error
