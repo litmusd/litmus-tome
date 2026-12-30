@@ -17,9 +17,8 @@ public class Tome implements ModInitializer {
       OPEN = new ResourceLocation("litmus_tome", "open"),
       CLOSE = new ResourceLocation("litmus_tome", "close"),
       LOST = new ResourceLocation("litmus_tome", "lost"),
-      PAGE = new ResourceLocation("litmus_tome", "page"),
       TAKE = new ResourceLocation("litmus_tome", "take");
-  public static final int VERSION = 1;
+  public static final int VERSION = 2;
 
   public void onInitialize() {
     dev.litmus.tome.net.EditorPackets.register();
@@ -69,13 +68,6 @@ public class Tome implements ModInitializer {
         (s, p, h, d, w) -> {
           var id = d.readUUID();
           s.execute(() -> TomeServerRuntime.get(s).leave(p, id));
-        });
-    ServerPlayNetworking.registerGlobalReceiver(
-        PAGE,
-        (s, p, h, d, w) -> {
-          var id = d.readUUID();
-          int page = d.readVarInt();
-          s.execute(() -> TomeServerRuntime.get(s).page(p, id, page));
         });
     ServerPlayNetworking.registerGlobalReceiver(
         TAKE,
