@@ -20,7 +20,28 @@ final class EditorScreen extends Screen {
   private int scroll, split;
   private boolean started;
   private MultiLineEditBox body;
-  private Button save;
+  private Button save, copyButton;
+
+  private int blankSlot() {
+    return dev.litmus.tome.server.CopyTarget.find(minecraft.player.getInventory());
+  }
+
+  private void offer() {
+    int slot = blankSlot();
+    model.send(Action.OFFER, null, null, slot, "", "", "", r -> copyDialog(r.operation(), slot));
+  }
+
+  private void updateCopy() {
+    boolean managed = model.info.book() != null;
+    boolean available = managed && blankSlot() >= 0;
+    copyButton.active = available && !model.busy();
+    copyButton.setTooltip(
+        available
+            ? null
+            : Tooltip.create(
+                label(!managed ? "Save the book first" : "Requires a blank book and quill")));
+  }
+
   private Runnable modal;
   private String heading;
   private EditBox name, summary;
@@ -59,6 +80,7 @@ final class EditorScreen extends Screen {
     setFocused(null);
     body = null;
     save = null;
+    copyButton = null;
     if (modal != null) {
       modal.run();
       return;
@@ -84,6 +106,7 @@ final class EditorScreen extends Screen {
             onClose();
           });
     if (model.editable()) {
+      button("Sign", width - 187, 7, 38, editable, () -> guard(() -> editTitle(Action.SIGN)));
       save = button("Save", width - 91, 7, 40, editable && d.dirty(), () -> model.save(() -> {}));
       button("Rename", width - 146, 7, 52, editable, () -> guard(() -> editTitle(Action.RENAME)));
     }
@@ -95,6 +118,10 @@ final class EditorScreen extends Screen {
           66,
           true,
           () -> minecraft.keyboardHandler.setClipboard(d.body));
+    if (!model.lectern && !model.lost && model.info != null) {
+      copyButton = button("Copy", width - 230, 7, 40, false, () -> guard(this::offer));
+      updateCopy();
+    }
     drawTree(ready);
     int y = height - 59;
     if (model.editable()) {
@@ -160,6 +187,21 @@ final class EditorScreen extends Screen {
             }
           });
     }
+  }
+
+  private void copyDialog(UUID offer, int slot) {
+    popup(
+        "Copy to " + (slot == 40 ? "offhand" : "inventory slot " + (slot + 1)),
+        () -> {
+          button("Preserve", width / 2 - 132, height / 2, 74, true, () -> copy(offer, 0));
+          button("Copy as draft", width / 2 - 55, height / 2, 103, true, () -> copy(offer, 1));
+          button("Cancel", width / 2 + 51, height / 2, 78, true, this::cancel);
+        });
+  }
+
+  private void copy(UUID offer, int mode) {
+    modal = null;
+    model.send(Action.COPY, offer, null, mode, "", "", "", r -> model.notice = "Copied");
   }
 
   private Row ancestor(Row row, int depth) {
@@ -430,6 +472,7 @@ final class EditorScreen extends Screen {
 
   public void tick() {
     if (body != null) body.tick();
+    if (copyButton != null) updateCopy();
   }
 
   private void text(PoseStack pose, String s, int x, int y, int w, int color) {
@@ -443,7 +486,7 @@ final class EditorScreen extends Screen {
     else {
       var d = model.draft;
       var info = model.info;
-      text(pose, info == null ? title.getString() : info.title(), 11, 12, width - 165, 0xffdd97);
+      text(pose, info == null ? title.getString() : info.title(), 11, 12, width - 245, 0xffdd97);
       text(
           pose,
           info == null ? "Loading…" : info.state().toUpperCase(Locale.ROOT),

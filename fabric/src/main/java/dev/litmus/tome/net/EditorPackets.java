@@ -3,6 +3,7 @@ package dev.litmus.tome.net;
 import static dev.litmus.tome.api.TomeApi.*;
 
 import dev.litmus.tome.runtime.TomeServerRuntime;
+import dev.litmus.tome.server.*;
 import java.util.function.Consumer;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.level.ServerPlayer;
@@ -72,7 +73,34 @@ public final class EditorPackets {
             reply(p, r));
       }
       case SIGN -> api.signBook(p, token, v, op, r.title(), reply(p, r));
-      case COPY -> reply(p, r).accept(new Reply<>(null, "BOOK_INVALID_BLANK"));
+      case OFFER -> {
+        runtime.offers.remove(p);
+        int index = CopyTarget.find(p.getInventory());
+        if (index < 0 || index != r.index())
+          reply(p, r).accept(new Reply<>(null, "BOOK_INVALID_BLANK"));
+        else {
+          runtime.offers.put(p, new CopyTarget(token, op, Held.capture(p, index)));
+          reply(p, r).accept(new Reply<>(new Outcome(op, v, false), null));
+        }
+      }
+      case COPY -> {
+        var offer = runtime.offers.remove(p);
+        if (offer == null
+            || !offer.session().equals(token)
+            || !offer.offer().equals(r.node())
+            || !offer.target().valid(p)) {
+          reply(p, r).accept(new Reply<>(null, "BOOK_INVALID_BLANK"));
+          return;
+        }
+        api.copyBook(
+            p,
+            token,
+            v,
+            op,
+            offer.target().slot(),
+            r.index() == 1 ? CopyMode.AS_DRAFT : CopyMode.PRESERVE,
+            reply(p, r));
+      }
     }
   }
 }

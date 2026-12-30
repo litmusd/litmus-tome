@@ -18,7 +18,8 @@ public final class Wire {
     RENAME,
     OUTLINE,
     SIGN,
-    COPY
+    COPY,
+    OFFER
   }
 
   public record Info(UUID book, String title, String state, int count) {}

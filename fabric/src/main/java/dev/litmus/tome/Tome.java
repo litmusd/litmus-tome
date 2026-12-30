@@ -18,7 +18,7 @@ public class Tome implements ModInitializer {
       CLOSE = new ResourceLocation("litmus_tome", "close"),
       LOST = new ResourceLocation("litmus_tome", "lost"),
       TAKE = new ResourceLocation("litmus_tome", "take");
-  public static final int VERSION = 2;
+  public static final int VERSION = 3;
 
   public void onInitialize() {
     dev.litmus.tome.net.EditorPackets.register();

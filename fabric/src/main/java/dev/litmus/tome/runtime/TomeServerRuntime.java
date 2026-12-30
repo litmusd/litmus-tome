@@ -10,6 +10,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 public class TomeServerRuntime {
+  public final Map<ServerPlayer, dev.litmus.tome.server.CopyTarget> offers =
+      new IdentityHashMap<>();
   public final Database database = new Database();
   public final Saves saves = new Saves(database);
   public final Commands api = new Commands(this);
@@ -85,6 +87,7 @@ public class TomeServerRuntime {
 
   public void tick() {
     api.tick();
+    offers.entrySet().removeIf(e -> !matches(e.getKey(), e.getValue().session()));
     database.tick();
     saves.tick();
     requests.keySet().removeIf(p -> p.server.getPlayerList().getPlayer(p.getUUID()) != p);
@@ -94,6 +97,7 @@ public class TomeServerRuntime {
     api.close();
     requests.clear();
     screens.clear();
+    offers.clear();
     saves.close();
     database.close();
   }
