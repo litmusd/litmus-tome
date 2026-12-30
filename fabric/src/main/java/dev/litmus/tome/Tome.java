@@ -14,11 +14,12 @@ import net.minecraft.world.level.block.entity.LecternBlockEntity;
 
 public class Tome implements ModInitializer {
   public static final ResourceLocation LOGIN = new ResourceLocation("litmus_tome", "login"),
+      IMPORT = new ResourceLocation("litmus_tome", "import"),
       OPEN = new ResourceLocation("litmus_tome", "open"),
       CLOSE = new ResourceLocation("litmus_tome", "close"),
       LOST = new ResourceLocation("litmus_tome", "lost"),
       TAKE = new ResourceLocation("litmus_tome", "take");
-  public static final int VERSION = 3;
+  public static final int VERSION = 4;
 
   public void onInitialize() {
     dev.litmus.tome.net.EditorPackets.register();
@@ -40,14 +41,20 @@ public class Tome implements ModInitializer {
           var header = BookCarrierAdapter.read(item);
           if (header == null
               || (header.state().equals("legacy")
+                  && !player.isShiftKeyDown()
                   && item.is(net.minecraft.world.item.Items.WRITTEN_BOOK)))
             return InteractionResultHolder.pass(item);
           if (player instanceof ServerPlayer p && ServerPlayNetworking.canSend(p, OPEN)) {
-            TomeServerRuntime.get(p.server)
-                .open(
-                    p,
-                    new dev.litmus.tome.api.TomeApi.Personal(
-                        hand == InteractionHand.MAIN_HAND ? p.getInventory().selected : 40));
+            if (header.state().equals("legacy"))
+              TomeServerRuntime.get(p.server)
+                  .offerImport(
+                      p, hand == InteractionHand.MAIN_HAND ? p.getInventory().selected : 40);
+            else
+              TomeServerRuntime.get(p.server)
+                  .open(
+                      p,
+                      new dev.litmus.tome.api.TomeApi.Personal(
+                          hand == InteractionHand.MAIN_HAND ? p.getInventory().selected : 40));
           }
           return InteractionResultHolder.success(item);
         });
@@ -62,6 +69,12 @@ public class Tome implements ModInitializer {
             TomeServerRuntime.get(p.server).open(p, new dev.litmus.tome.api.TomeApi.Lectern(pos));
           }
           return InteractionResult.SUCCESS;
+        });
+    ServerPlayNetworking.registerGlobalReceiver(
+        IMPORT,
+        (s, p, h, d, w) -> {
+          var token = d.readUUID();
+          s.execute(() -> TomeServerRuntime.get(s).confirmImport(p, token));
         });
     ServerPlayNetworking.registerGlobalReceiver(
         CLOSE,

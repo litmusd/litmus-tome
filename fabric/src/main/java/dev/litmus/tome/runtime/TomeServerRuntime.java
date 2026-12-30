@@ -12,6 +12,59 @@ import net.minecraft.server.level.ServerPlayer;
 public class TomeServerRuntime {
   public final Map<ServerPlayer, dev.litmus.tome.server.CopyTarget> offers =
       new IdentityHashMap<>();
+
+  private record ImportOffer(
+      UUID token,
+      dev.litmus.tome.server.Held source,
+      net.minecraft.world.item.ItemStack original,
+      net.minecraft.world.level.Level level,
+      int expires) {}
+
+  private final Map<ServerPlayer, ImportOffer> imports = new IdentityHashMap<>();
+
+  public void offerImport(ServerPlayer p, int slot) {
+    if (!p.isAlive() || p.isSpectator() || p.getInventory().getItem(slot).getCount() != 1) {
+      p.sendSystemMessage(Component.literal("Hold one legacy book to import"));
+      return;
+    }
+    var token = UUID.randomUUID();
+    var held = dev.litmus.tome.server.Held.capture(p, slot);
+    imports.put(p, new ImportOffer(token, held, held.stack().copy(), p.level, p.tickCount + 1200));
+    var buf = PacketByteBufs.create();
+    buf.writeUUID(token);
+    ServerPlayNetworking.send(p, Tome.IMPORT, buf);
+  }
+
+  private boolean valid(ServerPlayer p, ImportOffer offer) {
+    return p.server.getPlayerList().getPlayer(p.getUUID()) == p
+        && p.isAlive()
+        && !p.isSpectator()
+        && p.level == offer.level
+        && p.tickCount < offer.expires
+        && offer.source.valid(p);
+  }
+
+  public void confirmImport(ServerPlayer p, UUID token) {
+    var offer = imports.get(p);
+    if (offer == null
+        || !offer.token.equals(token)
+        || !valid(p, offer)
+        || !net.minecraft.world.item.ItemStack.matches(offer.original, offer.source.stack())) {
+      p.sendSystemMessage(Component.literal("BOOK_SOURCE_CHANGED"));
+      return;
+    }
+    imports.remove(p);
+    int slot = offer.source.slot();
+    api.importLegacyBook(
+        p,
+        slot,
+        token,
+        r -> {
+          if (r.error() != null) p.sendSystemMessage(Component.literal(r.error()));
+          else open(p, new Personal(slot));
+        });
+  }
+
   public final Database database = new Database();
   public final Saves saves = new Saves(database);
   public final Commands api = new Commands(this);
@@ -87,6 +140,7 @@ public class TomeServerRuntime {
 
   public void tick() {
     api.tick();
+    imports.entrySet().removeIf(e -> !valid(e.getKey(), e.getValue()));
     offers.entrySet().removeIf(e -> !matches(e.getKey(), e.getValue().session()));
     database.tick();
     saves.tick();
@@ -98,6 +152,7 @@ public class TomeServerRuntime {
     requests.clear();
     screens.clear();
     offers.clear();
+    imports.clear();
     saves.close();
     database.close();
   }

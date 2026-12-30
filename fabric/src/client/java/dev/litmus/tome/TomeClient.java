@@ -33,6 +33,29 @@ public class TomeClient implements ClientModInitializer {
           return CompletableFuture.completedFuture(buf);
         });
     ClientPlayNetworking.registerGlobalReceiver(
+        Tome.IMPORT,
+        (c, h, d, w) -> {
+          var token = d.readUUID();
+          c.execute(
+              () -> {
+                if (c.getConnection() == h)
+                  c.setScreen(
+                      new net.minecraft.client.gui.screens.ConfirmScreen(
+                          yes -> {
+                            c.setScreen(null);
+                            if (yes && c.getConnection() == h) {
+                              var buf = PacketByteBufs.create();
+                              buf.writeUUID(token);
+                              ClientPlayNetworking.send(Tome.IMPORT, buf);
+                            }
+                          },
+                          net.minecraft.network.chat.Component.literal("Import legacy book?"),
+                          net.minecraft.network.chat.Component.literal(
+                              "Replace this book with an editable plain-text copy. Formatting and"
+                                  + " events will be removed.")));
+              });
+        });
+    ClientPlayNetworking.registerGlobalReceiver(
         Tome.OPEN,
         (c, h, d, w) -> {
           boolean lectern = d.readBoolean();

@@ -1,6 +1,6 @@
 # Litmus Tome
 
-Litmus Tome is a standalone Fabric mod for Minecraft 1.19.4. Phases 0–2 provide a basic human reader, PostgreSQL item books and a server-side command API. The full editor, legacy import and personal notebooks belong to later phases.
+Litmus Tome is a standalone Fabric mod for Minecraft 1.19.4. Phases 0–3 provide PostgreSQL item books, an outline editor, legacy import and a server-side command API. Personal notebooks are planned for Phase 4.
 
 ## Build and run
 
@@ -20,11 +20,19 @@ Create `config/litmus-tome.json` in the logical server's working directory. For 
 
 Set `LITMUS_TOME_DB_PASSWORD` in the server environment. It overrides the optional password field. Startup binds the schema to the save's `world_uuid`. Missing configuration or failed initialization disables storage until restart. Vanilla edits and managed cloning stay blocked. Stop the server and drain writes before backing up the world and database together. Restore both from the same recovery point.
 
+## Using the editor
+
+Install the same jar on both ends (protocol 4). Right-click a book and quill, select a section, type and press Ctrl+S. Close and reopen to verify the text. Use the left tree and bottom controls to organize headings. Unsaved changes prompt you to save, discard or cancel. After a version conflict, use Copy text before closing to recover the draft.
+
+Sign locks the book permanently. Copy uses a single blank book and quill in the offhand first, then inventory order. Preserve keeps the signature. Copy as draft creates an editable book. Managed lecterns offer a read-only view and Take Book.
+
+To import one old written book, sneak and right-click in air. Ordinary use keeps vanilla reading. For an old writable book with pages, right-click. Confirm to replace it with editable plain text. Each page starts a section under one chapter, with up to 50 sections including continuations. Check [Phase 3 verification](docs/phase3.md) for limits and delivery failures.
+
 ## Server commands
 
 Use `dev.litmus.tome.api.TomeApi.get(server)` on the server thread. Check `capabilities()` for `tome.item_book.v1`. The runtime checks database health asynchronously every 100 ticks. Header observation reads only local NBT.
 
-Open a personal slot, current menu slot or lectern. Keep the returned session and version. Directory pages and section offsets start at zero. Pass a null parent for parts. Follow the returned version after each mutation and reuse the original operation UUID to reconcile uncertain outcomes. Copies use the open personal source and a distinct blank slot. Choose PRESERVE or AS_DRAFT. Close sessions and unregister access-loss listeners when finished.
+Open a personal slot, current menu slot or lectern. Keep the returned session and version. Directory pages and section offsets start at zero. Pass a null parent for parts. Follow the returned version after each mutation and reuse the original operation UUID to reconcile uncertain outcomes. Copies use the open personal source and a distinct blank slot. Choose PRESERVE or AS_DRAFT. For copies keep the source session version. Call `importLegacyBook` with a personal slot and operation UUID for explicit import. Close sessions and unregister access-loss listeners when finished.
 
 See [verification evidence and gaps](docs/verification.md) for the optional PostgreSQL and Carpet tests.
 
