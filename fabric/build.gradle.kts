@@ -20,6 +20,10 @@ dependencies {
     modImplementation(libs.fabric.api)
 
     implementation(project(":core"))
+    implementation(project(":storage-postgres"))
+    include(project(":storage-postgres"))
+    include("org.postgresql:postgresql:42.7.8")
+    include("com.zaxxer:HikariCP:5.1.0")
     include(project(":core"))
 
     // Optional at runtime: the mod must load and stay usable without Carpet installed.

@@ -10,3 +10,4 @@ pluginManagement {
 
 rootProject.name = "litmus-tome"
 include("core", "fabric")
+include("storage-postgres")
