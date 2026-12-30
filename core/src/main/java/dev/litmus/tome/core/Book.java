@@ -6,7 +6,18 @@ import java.time.Instant;
 import java.util.*;
 
 public record Book(
-    UUID id, long version, String title, Signature signature, List<Part> parts, UUID owner) {
+    UUID id,
+    long version,
+    String title,
+    Signature signature,
+    List<Part> parts,
+    UUID owner,
+    int count) {
+  public Book(
+      UUID id, long version, String title, Signature signature, List<Part> parts, UUID owner) {
+    this(id, version, title, signature, parts, owner, 0);
+  }
+
   public static final int NOTEBOOK_LIMIT = 500000, ITEM_LIMIT = 50000;
 
   public Book(UUID id, long version, String title, Signature signature, List<Part> parts) {
@@ -54,11 +65,8 @@ public record Book(
 
   public Book {
     parts = List.copyOf(parts);
-    measure(title, parts, owner);
-  }
-
-  public int count() {
-    return measure(title, parts, owner);
+    // Derived once from the immutable tree, never trust a caller-provided total.
+    count = measure(title, parts, owner);
   }
 
   private static int measure(String title, List<Part> parts, UUID owner) {
